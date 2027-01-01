@@ -229,7 +229,7 @@ function M.parse_ping(text)
     local ip = line:match("^## (%S+)$")
     if ip then cur = M.addr_ok(ip); if cur and out[cur] == nil then out[cur] = false end
     elseif cur and out[cur] == false then
-      local ms = tonumber(line:match("time[=<]([%d%.]+) ?ms"))
+      local ms = tonumber((line:match("time[=<]([%d%.]+) ?ms")))
       if ms and line:match("bytes from") then out[cur] = ms end
     end
   end

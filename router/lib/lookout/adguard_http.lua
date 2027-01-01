@@ -61,7 +61,7 @@ local function local_get(host, port, path, auth)
   if not head then return nil, DOWN end
   local length = head:lower():match("\ncontent%-length:%s*(%d+)")
   if length and tonumber(length) ~= #body then return nil, DOWN end
-  local code = tonumber(head:match("^HTTP/1%.[01] (%d%d%d)"))
+  local code = tonumber((head:match("^HTTP/1%.[01] (%d%d%d)")))
   if not code then return nil, DOWN end
   return code, body
 end

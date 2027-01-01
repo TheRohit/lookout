@@ -39,7 +39,7 @@ const JOB_ERR = {   // a job's error code, when its failed step has no sentence 
   exit_gone: 'This exit node isn’t in your Tailscale network any more. Choose another one.', exit_set: 'Tailscale didn’t accept this exit node. Check that this router may use exit nodes in your Tailscale network, then try again.',
   other_routing: 'Another tool on this router chooses the connection some devices use. An exit node here would override its choices for every device, so lookout doesn’t offer one.' };
 const VERB = { apply: 'Setting up', adopt: 'Setting up', firewall: 'Setting up', reinstall: 'Reinstalling', restart: 'Restarting', enable: 'Turning on', disable: 'Turning off', remove: 'Removing' };
-const DOWN_T = 'No internet keeps devices offline until the VPN returns. Normal connection lets them bypass it.';
+const DOWN_T = 'Block internet keeps devices offline until the VPN returns. Allow bypass lets them use the normal uplink.';
 const DNS_T = 'Off keeps router DNS (app names, ad blocking, local names; internet provider can see them). On: your VPN provider handles them instead.';
 // the form by hand: an error names the field, not a line of a file (model.js VPN_ERR has the file's words)
 const HAND_ERR = { no_key: 'This connection needs a private key. Paste the one from your provider.', bad_key: 'The private key isn’t the right length. Paste the whole key again.',
@@ -48,13 +48,13 @@ const HAND_ERR = { no_key: 'This connection needs a private key. Paste the one f
   v6only: 'This connection has only an IPv6 address. Devices go through a VPN over IPv4, so add an IPv4 address, like 10.2.0.2/32.' };
 const DNS_NONE = 'This connection’s configuration has no DNS server, so lookups go through this router and your internet provider can see them.';
 const DNS_NONE_OUT = 'No DNS server was given when it was added, so lookups go through this router and your internet provider can see them.';
-// the WireGuard and Tailscale marks (Simple Icons 16.39.0, CC0), as the remote access cards draw theirs; a tunnel with
-// no brand gets the shield
-const WG = 'M23.98 11.645S24.533 0 11.735 0C.418 0 .064 11.17.064 11.17S-1.6 24 11.997 24C25.04 24 23.98 11.645 23.98 11.645zM8.155 7.576c2.4-1.47 5.469-.571 6.618 1.638.218.419.246 1.063.108 1.503-.477 1.516-1.601 2.366-3.145 2.728.455-.39.817-.832.933-1.442a2.112 2.112 0 0 0-.364-1.677 2.14 2.14 0 0 0-2.465-.75c-.95.36-1.47 1.228-1.377 2.294.087.99.839 1.632 2.245 1.876-.21.111-.372.193-.53.281a5.113 5.113 0 0 0-1.644 1.43c-.143.192-.24.208-.458.075-2.827-1.729-3.009-6.067.078-7.956zM6.04 18.258c-.455.116-.895.286-1.359.438.227-1.532 2.021-2.943 3.539-2.782a3.91 3.91 0 0 0-.74 2.072c-.504.093-.98.155-1.44.272zM15.703 3.3c.448.017.898.01 1.347.02a2.324 2.324 0 0 1 .334.047 3.249 3.249 0 0 1-.34.434c-.16.15-.341.296-.573.069-.055-.055-.187-.042-.283-.044-.447-.005-.894-.02-1.34-.003a8.323 8.323 0 0 0-1.154.118c-.072.013-.178.25-.146.338.078.207.191.435.359.567.619.49 1.277.928 1.9 1.413.604.472 1.167.99 1.51 1.7.446.928.46 1.9.267 2.877-.322 1.63-1.147 2.98-2.483 3.962-.538.395-1.205.62-1.821.903-.543.25-1.1.465-1.644.712-.98.446-1.53 1.51-1.369 2.615.149 1.015 1.04 1.862 2.059 2.037 1.223.21 2.486-.586 2.785-1.83.336-1.397-.423-2.646-1.845-3.024l-.256-.066c.38-.17.708-.291 1.012-.458q.793-.437 1.558-.925c.15-.096.231-.096.36.014.977.846 1.56 1.898 1.724 3.187.27 2.135-.74 4.096-2.646 5.101-2.948 1.555-6.557-.215-7.208-3.484-.558-2.8 1.418-5.34 3.797-5.83 1.023-.211 1.958-.637 2.685-1.425.47-.508.697-.944.775-1.141a3.165 3.165 0 0 0 .217-1.158 2.71 2.71 0 0 0-.237-.992c-.248-.566-1.2-1.466-1.435-1.656l-2.24-1.754c-.079-.065-.168-.06-.36-.047-.23.016-.815.048-1.067-.018.204-.155.76-.38 1-.56-.726-.49-1.554-.314-2.315-.46.176-.328 1.046-.831 1.541-.888a7.323 7.323 0 0 0-.135-.822c-.03-.111-.154-.22-.263-.283-.262-.154-.541-.281-.843-.434a1.755 1.755 0 0 1 .906-.28 3.385 3.385 0 0 1 .908.088c.54.123.97.042 1.399-.324-.338-.136-.676-.26-1.003-.407a9.843 9.843 0 0 1-.942-.493c.85.118 1.671.437 2.54.32l.022-.118-2.018-.47c1.203-.11 2.323-.128 3.384.388.299.146.61.266.897.432.14.08.233.24.348.365.09.098.164.23.276.29.424.225.89.234 1.366.223l.01-.16c.479.15 1.017.702 1.017 1.105-.776 0-1.55-.003-2.325.004-.083 0-.165.061-.247.094.078.046.155.128.235.131z M14.703 2.153a.118.118 0 0 0-.016.19.179.179 0 0 0 .246.065c.075-.038.148-.078.238-.125-.072-.062-.13-.114-.19-.163-.106-.087-.193-.032-.278.033z';
-const TSM = 'M24 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-9 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm0-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm6-6a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 24a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm18 .5a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm9-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-3 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM3 5.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z';
-const mark = c => c.kind === 'wireguard' ? `<span class="vmk wg" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="${WG}"/></svg></span>`
-  : c.kind === 'exit' ? `<span class="vmk ts" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="${TSM}"/></svg></span>`
-  : `<span class="vmk" aria-hidden="true"><svg class="li" viewBox="0 0 24 24" width="18" height="18">${K.SHIELD}</svg></span>`;
+// clean rounded-square shield/tunnel icon tinted by live connection state
+const VPN_ICON_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8 4.5 6v5.7c0 4.6 3.2 8.7 7.5 9.8 4.3-1.1 7.5-5.2 7.5-9.8V6L12 2.8Z"/><path d="M9 12.2 11 14.2 15.2 10"/></svg>';
+const mark = c => {
+  const on = c && c.enabled !== false && c.state !== 'off';
+  const tone = !on ? 'off' : c.state === 'up' ? 'up' : (c.state === 'stalled' || c.state === 'connecting') ? 'warn' : c.state === 'down' ? 'err' : 'off';
+  return `<span class="vmk vmk-${tone}" aria-hidden="true">${VPN_ICON_SVG}<i class="vmk-dot" aria-hidden="true"></i></span>`;
+};
 const gl = K.gl, itx = (k, t, cls = '') => `<span class="itx${cls ? ' ' + cls : ''}">${gl(k)}<span>${t}</span></span>`;
 const spinx = t => `<span class="itx"><span class="gl"><span class="spin" aria-hidden="true"></span></span><span>${t}</span></span>`;
 const DOTS = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>';
@@ -90,13 +90,22 @@ function followJob(id, o = {}) {
   follow({ endpoint: 'remote', id }, j => { if (!j.queued && V.job && V.job.id === id) { V.job = { ...j, name: j.name || V.job.name, _cid: V.job._cid, _out: V.job._out, _exit: V.job._exit }; paint(); if (F && F.job === id) fRender(); } }, { live: () => open() || (F && F.job === id) })
     .then(j => { if (j.verb === 'check') { if (j.result && typeof j.result === 'object') V.st = { ...(V.st || {}), check: j.result }; return; } V.last = { ...j, name: jobName(j) || o.name || '', _cid: o.id || null, _out: !!o.out }; V.seen[j.id] = !!(F && F.job === id); ended(V.last); },
       f => { if (f.kind === 'refused') gone.add(id); const t = say(f); if (t) V.msg = t; if (F && F.job === id) { F.fail = t || 'The router stopped answering about this change.'; fRender(); } })
-    .finally(() => { delete following[id]; if (V.job && V.job.id === id) V.job = null; V.at = 0; K.refresh(); paint(true); });
+    .finally(() => { delete following[id]; if (V.job && V.job.id === id) V.job = null; V.at = 0; V.busy = false; load(true); K.refresh(); paint(true); });
 }
+let _loadSeq = 0;
 async function load(force) {
-  if (V.busy || (!force && Date.now() - V.at < 5000)) return;
+  if (!force && (V.busy || Date.now() - V.at < 5000)) return;
+  const seq = ++_loadSeq;
   V.busy = true;
-  try { V.st = await call('x', 'vpn'); } catch (f) { V.st = V.st || {}; }
-  V.busy = false; V.at = Date.now();
+  try {
+    const res = await call('x', 'vpn');
+    if (seq === _loadSeq) V.st = res;
+  } catch (f) {
+    if (seq === _loadSeq) V.st = V.st || {};
+  } finally {
+    if (seq === _loadSeq) { V.busy = false; V.at = Date.now(); }
+  }
+  if (seq !== _loadSeq) return;
   const s = V.st || {};
   if (typeof s.job === 'string' && s.job && (!V.job || V.job.id !== s.job)) followJob(s.job);
   if (s.last && s.last.id && !s.last.ok && !V.job && (!V.last || V.last.id !== s.last.id) && !DIS.includes(s.last.id)) V.last = s.last;
@@ -139,94 +148,179 @@ function notices(v) {
   return h;
 }
 function devRow(d, c) {
-  const st = d.blocked ? ['Blocked', 'bad'] : d.offline ? ['Offline', 't3'] : d.vpn.state === 'blocked' ? ['No internet', 'bad'] : d.vpn.state === 'direct' ? ['Normal connection', ''] : null;
-  return `<li><span class="ic">${L.devIcon(d, 16)}</span><span class="vdn"><a class="nl" href="#" data-dev="${esc(d.mac)}">${esc(d._c.label)}</a>${st ? `<span class="vst ${st[1]}">${st[0]}</span>` : ''}</span>
-    <button class="btn2 ghost" type="button" data-vact="rmdev" data-mac="${esc(d.mac)}" aria-label="${esc(`Take ${d._c.label} off ${c.name}`)}">Remove</button></li>`;
+  const st = d.blocked ? ['Blocked', 'bad'] : d.offline ? ['Offline', 't3'] : d.vpn.state === 'blocked' ? ['No internet', 'bad'] : d.vpn.state === 'direct' ? ['Bypass', ''] : null;
+  return `<li class="vchip"><span class="ic">${L.devIcon(d, 14)}</span><a class="nl" href="#" data-dev="${esc(d.mac)}">${esc(d._c.label)}</a>${st ? `<span class="vst ${st[1]}">${st[0]}</span>` : ''}<button class="vchip-x" type="button" data-vact="rmdev" data-mac="${esc(d.mac)}" aria-label="${esc(`Take ${d._c.label} off ${c.name}`)}" title="Remove from VPN">×</button></li>`;
 }
 // said: the two settings' explanations are written once per page, on the first card that has the setting (the same
 // paragraphs on every card would be noise); "this connection has no DNS server" is about one card, so it stays on it
 function connectionDetails(c) {
   const expanded = V.expanded.has(c.id);
-  const speed = n => n == null ? null : K.mbps(n) + ' Mbps';
-  const total = n => n == null ? null : K.bytes(n);
-  const rows = [['Interface', c.dev], ['VPN address', c.ip4], ['Endpoint', c.endpoint],
-    ['Last handshake', c.handshake > 0 ? PM.agoW(nowS() - c.handshake) : null],
-    ['Download', speed(c.down_bps)], ['Upload', speed(c.up_bps)],
-    ['Received', total(c.rx_bytes)], ['Sent', total(c.tx_bytes)]];
+  const dnsTxt = Array.isArray(c.dns4) && c.dns4.length ? c.dns4.join(', ') : '';
+  const allowedTxt = Array.isArray(c.allowed_ips) ? c.allowed_ips.join(', ') : (c.allowed_ips || '');
+  const epVal = c.endpoint || c.server || '';
+  // Strictly NON-redundant technical details (metrics & VPN IP live in the flat KPI strip)
+  const rows = [
+    ['Endpoint', epVal, true],
+    ['Allowed IPs', allowedTxt, false],
+    ['Public Key', c.peer_key || c.pubkey || '', true],
+    ['MTU', c.mtu ? String(c.mtu) : '', false],
+    ['Keepalive', c.keepalive ? `${c.keepalive}s` : '', false],
+    ['DNS servers', dnsTxt, true],
+  ];
   const fields = rows.filter(([, value]) => value);
-  if (!fields.length || c.kind === 'exit') return '';
+  if (!fields.length) return '';
   return `<div class="vdetails">
-    <button type="button" class="linkbtn" data-id="${c.id}" data-vact="details" aria-controls="vstats-${c.id}" aria-expanded="${expanded}">
-      Connection details<svg class="li" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    <button type="button" class="linkbtn vtech-btn" data-id="${c.id}" data-vact="details" aria-controls="vstats-${c.id}" aria-expanded="${expanded}">
+      Technical details<svg class="li" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
-    <dl id="vstats-${c.id}"${expanded ? '' : ' hidden'}>${fields.map(([label, value]) => `<div><dt>${label}</dt><dd${['VPN address', 'Endpoint'].includes(label) ? ' class="sen"' : ''}>${esc(value)}</dd></div>`).join('')}</dl>
+    <dl id="vstats-${c.id}"${expanded ? '' : ' hidden'}>${fields.map(([label, value, sens]) => `<div><dt>${label}</dt><dd${sens ? ' class="sen"' : ''}>${esc(value)}</dd></div>`).join('')}</dl>
   </div>`;
 }
-function card(c, said = {}) {
+// Lightweight client-side ring buffer per tunnel (max 60 samples, sessionStorage only — zero router writes)
+const VPN_HIST_KEY = 'lk_vpn_hist_v1', VPN_HIST_MAX = 60;
+const vpnHist = (() => {
+  if (typeof window !== 'undefined' && window.__vpnHist && typeof window.__vpnHist === 'object') return window.__vpnHist;
+  let obj = {};
+  try { obj = JSON.parse(sessionStorage.getItem(VPN_HIST_KEY) || '{}') || {}; } catch (_) {}
+  if (typeof window !== 'undefined') window.__vpnHist = obj;
+  return obj;
+})();
+let __vpnGid = 0;
+function fmtVpnClock(ts) {
+  const dt = new Date(ts * 1000), p = n => String(n).padStart(2, '0');
+  return `${p(dt.getHours())}:${p(dt.getMinutes())}:${p(dt.getSeconds())}`;
+}
+function recordVpnSample(c) {
+  const key = (c && (c.dev || c.id)) || '';
+  if (!key) return [];
+  const now = nowS();
+  const rx = Math.max(0, +(c.down_bps || 0));
+  const tx = Math.max(0, +(c.up_bps || 0));
+  const list = Array.isArray(vpnHist[key]) ? vpnHist[key] : (vpnHist[key] = []);
+  if (!list.length || now - list[list.length - 1].ts >= 2) {
+    list.push({ ts: now, rx, tx });
+    if (list.length > VPN_HIST_MAX) list.splice(0, list.length - VPN_HIST_MAX);
+    try { sessionStorage.setItem(VPN_HIST_KEY, JSON.stringify(vpnHist)); } catch (_) {}
+  }
+  return list;
+}
+function renderVpnActivity(c, ds) {
+  const lkc = window.LK_CHARTS;
+  const samples = recordVpnSample(c);
+  const pts = samples.length >= 2 ? samples : [{ ts: nowS() - 5, rx: 0, tx: 0 }, { ts: nowS(), rx: +(c.down_bps || 0), tx: +(c.up_bps || 0) }];
+  const fmtRate = lkc ? lkc.fmtRate : (bps => bps >= 1e6 ? (bps / 1e6).toFixed(1) + ' Mbps' : bps >= 1e3 ? Math.round(bps / 1e3) + ' Kbps' : '0 bps');
+  const maxBps = Math.max(1000, ...pts.map(p => Math.max(p.rx || 0, p.tx || 0))) * 1.15;
+  const W = 240, H = 64, topY = 5, botY = 59;
+  const xAt = i => pts.length > 1 ? (i / (pts.length - 1)) * W : W;
+  const yAt = v => botY - (Math.min(maxBps, Math.max(0, v || 0)) / maxBps) * (botY - topY);
+  const rxC = pts.map((p, i) => [xAt(i), yAt(p.rx)]);
+  const txC = pts.map((p, i) => [xAt(i), yAt(p.tx)]);
+  const dlCol = 'var(--lk-dl-color,#10b981)', ulCol = 'var(--lk-ul-color,var(--v2-accent,#3b82f6))';
+  const gid = `vkG_${(++__vpnGid) % 999}`;
+  const bnd = { minY: topY, maxY: botY };
+  const fewSamples = samples.length < 4;
+  const linPath = coords => coords.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+  const linArea = coords => coords.length ? `${linPath(coords)}L${coords[coords.length - 1][0].toFixed(1)},${botY}L${coords[0][0].toFixed(1)},${botY}Z` : '';
+  const txLineD = fewSamples ? linPath(txC) : (lkc ? lkc.monotonePath(txC, bnd) : linPath(txC));
+  const rxLineD = fewSamples ? linPath(rxC) : (lkc ? lkc.monotonePath(rxC, bnd) : linPath(rxC));
+  const txAreaD = fewSamples ? linArea(txC) : (lkc ? lkc.areaPath(txC, botY, bnd) : linArea(txC));
+  const rxAreaD = fewSamples ? linArea(rxC) : (lkc ? lkc.areaPath(rxC, botY, bnd) : linArea(rxC));
+  const tipPts = esc(JSON.stringify(pts.map(p => ({ l: fmtVpnClock(p.ts), s: [{ n: 'Download', v: fmtRate(p.rx), c: dlCol }, { n: 'Upload', v: fmtRate(p.tx), c: ulCol }] }))));
+  const rxTot = Math.max(0, +(c.rx_bytes || 0)), txTot = Math.max(0, +(c.tx_bytes || 0)), sumTot = rxTot + txTot;
+  const dlPct = sumTot > 0 ? Math.round((rxTot / sumTot) * 100) : 50;
+  const ulPct = sumTot > 0 ? (100 - dlPct) : 50;
+  const idle = (!ds.length && !c.devices) || (sumTot === 0 && !pts.some(p => p.rx > 0 || p.tx > 0));
+  const lastRxY = ((rxC[rxC.length - 1][1] / H) * 100).toFixed(1);
+  const lastTxY = ((txC[txC.length - 1][1] / H) * 100).toFixed(1);
+  return `<div class="vos-act" aria-label="Tunnel activity">
+    <div class="vos-act-hd"><span>Tunnel Activity</span><span class="vos-act-leg"><span><i style="background:${dlCol}"></i>DL</span><span><i style="background:${ulCol}"></i>UL</span></span></div>
+    <div class="vos-act-grid">
+      <div class="vos-act-y" aria-hidden="true"><span>${esc(fmtRate(maxBps))}</span><span>0</span></div>
+      <div class="vk-plot lk-dchart-plot" data-lk-pts="${tipPts}">
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+          <defs>${lkc ? lkc.gradDef(gid + 'd', dlCol, 0.28, 0) + lkc.gradDef(gid + 'u', ulCol, 0.18, 0) : ''}</defs>
+          <line x1="0" y1="${topY}" x2="${W}" y2="${topY}" stroke="currentColor" stroke-opacity="0.1" stroke-dasharray="2 4" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          <line x1="0" y1="${((topY + botY) / 2).toFixed(1)}" x2="${W}" y2="${((topY + botY) / 2).toFixed(1)}" stroke="currentColor" stroke-opacity="0.09" stroke-dasharray="2 4" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          <line x1="0" y1="${botY}" x2="${W}" y2="${botY}" stroke="currentColor" stroke-opacity="0.16" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          <path d="${txAreaD}" fill="url(#${gid}u)"/><path d="${rxAreaD}" fill="url(#${gid}d)"/>
+          <path d="${txLineD}" fill="none" style="stroke:${ulCol}" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="${rxLineD}" fill="none" style="stroke:${dlCol}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="lk-st-dot" style="left:calc(100% - 4px);top:${lastTxY}%;--dc:${ulCol}" aria-hidden="true"></span>
+        <span class="lk-st-dot" style="left:calc(100% - 4px);top:${lastRxY}%;--dc:${dlCol}" aria-hidden="true"></span>
+        ${idle ? `<div class="vos-act-idle">${ds.length || c.devices ? 'Waiting for tunnel traffic…' : 'Assign a device to monitor live tunnel traffic'}</div>` : ''}
+      </div>
+    </div>
+    <div class="vos-split" aria-label="Download and upload share">
+      <div class="vos-split-bar"${sumTot === 0 ? ' data-empty="1"' : ''}><i class="dl" style="width:${sumTot > 0 ? Math.max(4, dlPct) : 50}%"></i><i class="ul" style="width:${sumTot > 0 ? Math.max(4, ulPct) : 50}%"></i></div>
+      <div class="vos-split-lbl"><span>↓ ${K.bytes(rxTot)}${sumTot > 0 ? ` (${dlPct}%)` : ''}</span><span>↑ ${K.bytes(txTot)}${sumTot > 0 ? ` (${ulPct}%)` : ''}</span></div>
+    </div>
+  </div>`;
+}
+
+function card(c) {
   const ds = devsOn(c.id), st = PM.vpnState(c, nowS(), ds.filter(d => !d.offline && !d.blocked).map(d => d.vpn.state)), j = onConn(c) ? V.job : null;
-  const badge = j ? `<span class="vbadge busy"><span class="spin" aria-hidden="true"></span>${j.verb === 'remove' && outside(c) ? 'Stopping use' : VERB[j.verb] || 'Working'}</span>` : st.badge ? `<span class="vbadge ${st.badge.k}">${esc(st.badge.t)}</span>` : '';
   const on = c.enabled !== false && c.state !== 'off';
-  const sw = `<label class="sw" title="${esc(on ? `Turn off ${c.name}` : `Turn on ${c.name}`)}"><input type="checkbox" role="switch" data-vact="toggle" data-id="${c.id}" aria-label="${esc(`Enable ${c.name}`)}"${on ? ' checked' : ''}${j ? ' disabled' : ''}><i aria-hidden="true"></i></label>`;
-  const head = `<div class="th">${mark(c)}<h2 id="vh-${c.id}">${esc(c.name)}</h2>${badge}<div class="r">${sw}<button class="icbtn more" type="button" data-menu="vpn" data-id="${c.id}" aria-label="More actions for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false">${DOTS}</button></div></div>`;
-  if (j && j.verb !== 'restart' && j.verb !== 'enable' && j.verb !== 'disable') return `<section class="card2 vcard" id="vc-${c.id}" aria-labelledby="vh-${c.id}">${head}${steps(j)}</section>`;
+  const hsAge = c.handshake > 0 ? Math.max(0, nowS() - c.handshake) : -1;
+  const hsShort = hsAge >= 0 ? PM.agoW(hsAge) : '';
+  const hsCls = hsAge < 0 ? 'off' : hsAge < 180 ? 'ok' : 'warn';
+  const stTxt = j
+    ? (j.verb === 'remove' && outside(c) ? 'Stopping use' : VERB[j.verb] || 'Working')
+    : c.state === 'up' ? (hsShort ? `Connected ${hsShort}` : 'Connected')
+    : (st.badge ? st.badge.t : (on ? 'Connecting' : 'Off'));
+  const metaParts = [KIND(c), c.dev || '', stTxt].filter(Boolean);
+  const sw = `<label class="sw v2-sw-preset" title="${esc(on ? `Turn off ${c.name}` : `Turn on ${c.name}`)}"><input type="checkbox" role="switch" data-vact="toggle" data-id="${c.id}" aria-label="${esc(`Enable ${c.name}`)}"${on ? ' checked' : ''}${j ? ' disabled' : ''}><i aria-hidden="true"></i></label>`;
+  const head = `<div class="th">${mark(c)}<div class="vtitle"><h2 id="vh-${c.id}">${esc(c.name)}</h2><div class="vsub-meta">${j ? '<span class="spin vsub-spin" aria-hidden="true"></span>' : ''}${esc(metaParts.join(' · '))}</div></div><div class="r">${sw}<button class="icbtn more vmore-pill" type="button" data-menu="vpn" data-id="${c.id}" aria-label="More actions for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false">${DOTS}</button></div></div>`;
+  if (j && j.verb !== 'restart' && j.verb !== 'enable' && j.verb !== 'disable') return `<section class="card2 vcard vcard-os" id="vc-${c.id}" aria-labelledby="vh-${c.id}">${head}${steps(j)}</section>`;
   const A = { restart: [c.kind === 'exit' ? 'Use exit node again' : 'Restart connection', 'restart'], edit: ['Edit', 'edit'], remove: [stopT(c) || 'Remove', 'remove'], firewall: ['Review firewall change', 'firewall'], reinstall: ['Reinstall WireGuard', 'reinstall'], remote: ['Open remote access', 'remote'] };
   const acts = j ? '' : st.acts.filter(a => a !== 'edit' || c.owned).map(a => `<button class="btn2 ghost${a === 'remove' ? ' dng' : ''}" type="button" data-vact="${A[a][1]}" data-id="${c.id}">${A[a][0]}</button>`).join('');
+  const alertBar = (st.k !== 'ok' || acts)
+    ? `<div class="vhl-os">${st.k !== 'ok' ? `<p class="vline">${itx(st.k, esc(st.line))}</p>` : ''}${acts ? `<div class="vacts-os">${acts}</div>` : ''}</div>`
+    : '';
   const dnsOk = c.dns4.length > 0;
-  // the line under the health: what it is and where it goes; set up outside lookout, it says so
-  const src = c.kind === 'exit' ? `${KIND(c)}${c.server ? ` · <span class="nw sen">${esc(c.server)}</span>` : ''}`
-    : outside(c) ? `${KIND(c)}${c.dev ? ` <span class="nw">${esc(c.dev)}</span>` : ''} · set up outside lookout`
-    : c.server ? `${KIND(c)} · <span class="nw sen">${esc(c.server)}</span>` : '';
   const seg = (v, t) => `<button type="button" data-vact="down" data-id="${c.id}" data-v="${v}" aria-pressed="${c.down === v}">${t}</button>`;
   const more = Math.max(0, c.devices - ds.length);
-  const stLabel = c.state === 'up' ? 'Up' : c.state === 'connecting' ? 'Connecting' : c.state === 'stalled' ? 'Stalled' : c.state === 'down' ? 'Down' : (st.badge ? st.badge.t : 'Off');
-  const stCls = c.state === 'up' ? 'ok' : c.state === 'stalled' || c.state === 'connecting' ? 'slow' : 'drop';
-  const liveStats = on ? `<aside class="vstats" aria-label="Live VPN Statistics">
-      <div class="vsh"><h3>Live VPN Statistics</h3><span class="vbadge ${stCls}">${esc(stLabel)}</span></div>
-      <div class="vskv">
-        <div><span>Interface</span><b>${esc(c.dev || '—')}</b></div>
-        <div><span>Interface IP</span><b class="sen">${esc(c.ip4 || '—')}</b></div>
-        <div><span>Endpoint</span><b class="sen">${esc(c.endpoint || c.server || '—')}</b></div>
-        <div><span>Last handshake</span><b>${c.handshake > 0 ? esc(PM.agoW(nowS() - c.handshake)) : '—'}</b></div>
-        <div><span>Live throughput</span><b>↓ ${K.mbps(c.down_bps || 0)} / ↑ ${K.mbps(c.up_bps || 0)} Mbps</b></div>
-        <div><span>Total RX / TX</span><b>↓ ${K.bytes(c.rx_bytes || 0)} · ↑ ${K.bytes(c.tx_bytes || 0)}</b></div>
-      </div>
-    </aside>` : '';
-  const out = `<section class="card2 vcard${on ? '' : ' voff'}" id="vc-${c.id}" aria-labelledby="vh-${c.id}">${head}
-    <div class="vgrid${on ? ' has-stats' : ''}">
-      <div class="vleft">
-        <div class="vmain">
-          <div class="vhl"><p class="vline">${itx(st.k, V.expanded.has(c.id) && st.k === 'ok' ? 'Connected.' : esc(st.line))}</p>${src ? `<p class="vsrv">${src}</p>` : ''}${acts ? `<div class="vacts">${acts}</div>` : ''}</div>
-          ${connectionDetails(c)}
-          <div class="vset">
-            <div class="vrow vrow2"><div class="vk"><b id="vd-${c.id}">If this VPN stops</b>${said.down ? '' : `<small>${DOWN_T}</small>`}</div>
-              <div class="vv"><span class="seg2" role="group" aria-labelledby="vd-${c.id}">${seg('block', 'No internet')}${seg('direct', 'Normal connection')}</span></div></div>
-            <div class="vrow"><div class="vk"><b id="vn-${c.id}">DNS lookups through the VPN</b>${dnsOk ? (said.dns ? '' : `<small>${DNS_T}</small>`) : `<small>${outside(c) ? DNS_NONE_OUT : DNS_NONE}</small>`}</div>
-              <div class="vv"><label class="sw"><input type="checkbox" role="switch" data-vact="dns" data-id="${c.id}" aria-labelledby="vn-${c.id}"${c.dns && dnsOk ? ' checked' : ''}${dnsOk ? '' : ' disabled'}><i aria-hidden="true"></i></label></div></div>
-          </div>
-        </div>
-        <div class="vdevs">
-          <div class="vdh"><h3>Devices</h3><span class="note">${c.devices || ds.length}</span><button class="btn2 ghost" type="button" data-vact="pick" data-id="${c.id}">Add devices</button></div>
-          ${ds.length ? `<ul class="vdl">${ds.map(d => devRow(d, c)).join('')}</ul>${more ? `<p class="note">${plural(more, 'more device')} not seen lately.</p>` : ''}` : `<p class="vnone">${more ? `${plural(more, 'device')} not seen lately.` : 'No device uses this connection yet.'}</p>`}
-        </div>
-      </div>
-      ${liveStats}
-    </div></section>`;
-  said.down = true; if (dnsOk) said.dns = true;
-  return out;
+  const activeFlow = ((c.down_bps || 0) + (c.up_bps || 0)) > 10000;
+  const kpiPills = `<div class="vkpi-pills" aria-label="Tunnel metrics">
+    <div class="vkpi-pill${activeFlow ? ' is-live' : ''}"><span>Live Speed</span><b>↓ ${K.mbps(c.down_bps || 0)} / ↑ ${K.mbps(c.up_bps || 0)} Mbps</b></div>
+    <div class="vkpi-pill"><span>Data Used</span><b>↓ ${K.bytes(c.rx_bytes || 0)} · ↑ ${K.bytes(c.tx_bytes || 0)}</b></div>
+    <div class="vkpi-pill"><span>Handshake</span><b><i class="vhs-dot ${hsCls}" aria-hidden="true"></i>${hsShort ? esc(hsShort) : '—'}</b></div>
+    <div class="vkpi-pill"><span>VPN IP</span><b class="sen vmono-chip">${esc(c.ip4 || '—')}</b></div>
+  </div>`;
+  const controlsBox = `<div class="vos-group" aria-label="Protection controls">
+    <div class="vos-row"><div class="vk"><b id="vd-${c.id}">Kill Switch</b><small>If VPN drops</small></div>
+      <div class="vv"><span class="seg2 vcap" role="group" aria-labelledby="vd-${c.id}">${seg('block', 'Block')}${seg('direct', 'Bypass')}</span></div></div>
+    <div class="vos-row"><div class="vk"><b id="vn-${c.id}">VPN DNS</b><small>${dnsOk ? 'Route lookups via tunnel' : (outside(c) ? DNS_NONE_OUT : DNS_NONE)}</small></div>
+      <div class="vv"><label class="sw v2-sw-preset"><input type="checkbox" role="switch" data-vact="dns" data-id="${c.id}" aria-labelledby="vn-${c.id}"${c.dns && dnsOk ? ' checked' : ''}${dnsOk ? '' : ' disabled'}><i aria-hidden="true"></i></label></div></div>
+  </div>`;
+  const devsBox = `<div class="vos-devs">
+    <div class="vdh"><h3>Assigned Devices</h3><span class="vcnt-pill">${c.devices || ds.length}</span><button class="btn2 ghost vassign-btn" type="button" data-vact="pick" data-id="${c.id}">+ Assign</button></div>
+    ${ds.length ? `<ul class="vdl vchips">${ds.map(d => devRow(d, c)).join('')}</ul>${more ? `<span class="note">+${more} offline</span>` : ''}` : `<p class="vnone-os">${more ? `${plural(more, 'device')} not seen lately.` : `No devices routed through ${esc(c.name)} yet`}</p>`}
+  </div>`;
+  return `<section class="card2 vcard vcard-os${on ? '' : ' voff'}" id="vc-${c.id}" aria-labelledby="vh-${c.id}">
+    ${head}
+    ${kpiPills}
+    ${renderVpnActivity(c, ds)}
+    ${alertBar}
+    <div class="vos-body">${controlsBox}${devsBox}</div>
+    ${connectionDetails(c)}
+  </section>`;
 }
 // a new connection being set up has no card yet: its steps stand in for it
 function newCard(j) {
   const k = j.verb === 'adopt' ? (j._exit ? 'exit' : 'tunnel') : 'wireguard';
-  return `<section class="card2 vcard" aria-label="${esc(jobName(j) || 'New connection')}"><div class="th">${mark({ kind: k })}<h2>${esc(jobName(j) || 'New connection')}</h2><span class="vbadge busy"><span class="spin" aria-hidden="true"></span>Setting up</span></div>${steps(j)}</section>`;
+  return `<section class="card2 vcard vcard-os" aria-label="${esc(jobName(j) || 'New connection')}"><div class="th">${mark({ kind: k })}<div class="vtitle"><h2>${esc(jobName(j) || 'New connection')}</h2><div class="vsub-meta"><span class="spin vsub-spin" aria-hidden="true"></span>Setting up…</div></div></div>${steps(j)}</section>`;
 }
 function pageHTML() {
   const d = D();
   if (!d.has('vpn') || !d.vpn) return unavailable(d);
   const v = d.vpn, cs = v.conns, j = shown(), jNew = j && isNew(j) && !cs.some(onConn) ? newCard(j) : '';
   if (!cs.length && !jNew) return notices(v) + empty();
+  const activeCnt = cs.filter(c => c.enabled !== false && c.state !== 'off' && c.state === 'up').length;
   const full = cs.length >= v.max;
-  return `<div class="vhd"><h2>VPN Connections</h2><span class="note">${cs.length} of ${v.max} connections</span><div class="r"><button class="btn2" type="button" data-vact="add"${full ? ` aria-disabled="true" data-tip="${esc(OWN.vpn_full)}"` : ''}>Add connection</button></div></div>
-    ${notices(v)}${(said => cs.map(c => card(c, said)).join(''))({})}${jNew}`;
+  const multi = (cs.length + (jNew ? 1 : 0)) >= 2;
+  return `<div class="vhd vhd-os"><div class="vhd-l"><button type="button" class="v2-tools-back vback-pill" id="v2BackTools">← Tools</button><h1>VPN</h1><span class="vcnt-pill">${activeCnt} active · ${v.max} slots</span></div><button class="btn2 v2-btn-primary vadd-btn" type="button" data-vact="add"${full ? ` aria-disabled="true" data-tip="${esc(OWN.vpn_full)}"` : ''}>+ Add<span class="vadd-lbl-full"> connection</span></button></div>
+    ${notices(v)}<div class="vcards-grid${multi ? ' multi' : ''}">${cs.map(c => card(c)).join('')}${jNew}</div>`;
 }
 /* The page is drawn on every refresh (2 s). The new HTML is laid over the old (as the Access points page does), so the ⋯
    button keeps its open menu, hover and focus survive, and a switch flipped by hand follows the router's answer. */
@@ -249,10 +343,14 @@ function morph(a, b) {
 }
 function paint(force) {
   const el = $('vpnPage'); if (!el || !open() || !D()) return;
-  const h = pageHTML(); if (!force && h === V.drawn) return;
+  const h = pageHTML();
+  const isPlaceholder = el.dataset.v2Ph === '1' || !el.querySelector('.vhd-os, .vcards-grid, .vemp');
+  if (!force && !isPlaceholder && h === V.drawn) return;
   const t = document.createElement('template'); t.innerHTML = h;
-  if (V.drawn) morph(el, t.content); else el.replaceChildren(t.content);
+  if (V.drawn && !isPlaceholder) morph(el, t.content); else el.replaceChildren(t.content);
+  delete el.dataset.v2Ph;
   V.drawn = h; K.clampTitles(el, '.vdl .nl');
+  if (window.LK_CHARTS) window.LK_CHARTS.bindHoverTip(el, { selector: '.vk-plot[data-lk-pts]' });
   document.title = 'VPN · Lookout Mxv';
 }
 // app.js calls this on every refresh while the page is open; op=vpn keeps its own pace
@@ -274,7 +372,7 @@ const busyNow = () => { if (!shown()) return false; toast(OWN.busy, 'bad'); retu
 async function setConn(c, body, done) {
   try { await call('x', 'vpn_conn', { id: c.id, ...body }); Object.assign(c, body); toast(done); }
   catch (f) { K.failed(f, "Couldn't change it.", OWN); }
-  K.refresh(); paint(true);
+  V.at = 0; V.busy = false; load(true); K.refresh(); paint(true);
 }
 async function rename(id) {
   const c = connOf(id); if (!c) return;
@@ -303,9 +401,15 @@ async function toggle(id, on) {
 }
 async function rmDev(mac) {
   const d = D().byMac[mac]; if (!d || !d.vpn) return;
-  try { await call('x', 'vpn_device', { mac }); d.vpn = null; toast(`${d._c.label} uses the normal connection again`); }
-  catch (f) { K.failed(f, "Couldn't change it.", OWN); }
-  K.refresh(); paint(true);
+  const via = d.vpn.via;
+  try {
+    await call('x', 'vpn_device', { mac });
+    d.vpn = null;
+    const c = connOf(via);
+    if (c) c.devices = devsOn(c.id).length;
+    toast(`${d._c.label} uses the normal connection again`);
+  } catch (f) { K.failed(f, "Couldn't change it.", OWN); }
+  V.at = 0; V.busy = false; load(true); K.refresh(); paint(true);
 }
 // a job that ended: what it says, once (the dialog says it itself while it is open on that job)
 function ended(j) {
@@ -764,9 +868,10 @@ dlg.addEventListener('click', async e => {
     try {
       const r = await call('x', 'vpn_device', { macs, via: c.id }), got = (r && r.devices) || {};
       for (const mac of macs) { const d = D().byMac[mac]; if (d) d.vpn = { down: null, dns: null, ...(got[mac] || { via: c.id }), state: c.state === 'up' ? 'on' : c.down === 'direct' ? 'direct' : 'blocked' }; }
+      c.devices = Math.max(c.devices || 0, devsOn(c.id).length);
       toast(`${plural(n, 'device')} ${n === 1 ? 'goes' : 'go'} through ${c.name} now`);
     } catch (x) { K.failed(x, n === 1 ? "Couldn't add it." : "Couldn't add them.", { ...OWN, vpn_full: OWN.devs_full }); }
-    fClose(); K.refresh(); paint(true);
+    fClose(); V.at = 0; V.busy = false; load(true); K.refresh(); paint(true);
   }
 });
 dlg.addEventListener('input', e => {
@@ -798,7 +903,7 @@ dlg.addEventListener('paste', e => {
   if (!it) return; e.preventDefault(); const f = it.getAsFile(); if (f) qrFrom(f);
 });
 
-// Back (popstate): the dialog belongs to the page being left
-const close = () => { if (F) fClose(); };
+// Back (popstate) or leaving VPN: stop polling cleanly and force fresh render on re-entry
+const close = () => { if (F) fClose(); clearTimeout(timer); timer = null; V.drawn = ''; };
 window.LK_VPN = { draw, close, add: () => openFlow({ mode: 'add' }) };
 })();

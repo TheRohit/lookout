@@ -214,13 +214,13 @@ function M.http_response(text)
   local cut = text:find("\r\n\r\n", 1, true)
   if not cut or cut > 8192 then return nil, "head" end
   local head, body = text:sub(1, cut - 1), text:sub(cut + 4)
-  local code = tonumber(head:match("^HTTP/1%.[01] (%d%d%d)"))
+  local code = tonumber((head:match("^HTTP/1%.[01] (%d%d%d)")))
   if not code then return nil, "head" end
   local lower = head:lower()
   if lower:find("\r\ntransfer%-encoding:%s*chunked") then
     body = dechunk(body); if not body then return nil, "chunks" end
   else
-    local len = tonumber(lower:match("\r\ncontent%-length:%s*(%d+)"))
+    local len = tonumber((lower:match("\r\ncontent%-length:%s*(%d+)")))
     if len and #body > len then body = body:sub(1, len) end
   end
   return { status = code, location = head:match("\r\n[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:%s*([^\r\n]*)"), body = body }

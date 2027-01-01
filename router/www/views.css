@@ -587,14 +587,10 @@
 
 /* ---------- Insights: full width (class="col fw"). The page is a grid of rows, so every row ends level:
    left column = the verdict and what went wrong; main area = the patterns over time. ---------- */
-#v-ins .col{grid-template-columns:var(--lcol) minmax(0,1fr) minmax(0,1fr);
-  grid-template-areas:"bar bar bar" "hero days days" "out heat heat" "eve act apps" "data data data"}
-#v-ins .col > .fbar{grid-area:bar}
-#v-ins .col .g2{display:contents}
-#v-ins .a-hero{grid-area:hero} #v-ins .a-days{grid-area:days} #v-ins .a-out{grid-area:out} #v-ins .a-heat{grid-area:heat}
-#v-ins .a-eve{grid-area:eve} #v-ins .a-act{grid-area:act} #v-ins .a-apps{grid-area:apps} #v-ins .a-data{grid-area:data}
-#v-ins .col:has(.a-act.solo){grid-template-areas:"bar bar bar" "hero days days" "out heat heat" "eve act act" "data data data"}   /* an access point: no "Time in apps" */
-#v-ins .col:has(.a-hero.nop){grid-template-areas:"bar bar bar" "hero heat heat" "out heat heat" "act act act" "data data data"}   /* a bridge with no pings: no days, no evenings */
+#v-ins .col{grid-template-columns:repeat(12,minmax(0,1fr))}
+#v-ins .col > .fbar{grid-column:1 / -1}
+#v-ins .col .g2{display:grid;grid-column:1 / -1;grid-template-columns:repeat(12,minmax(0,1fr));gap:inherit;min-width:0}
+#v-ins .col:has(.a-act.solo), #v-ins .col:has(.a-hero.nop){grid-template-columns:repeat(12,minmax(0,1fr))}   /* Bento controls spans */
 #v-ins .col .wait{grid-column:1 / -1}
 #v-ins .a-hero .num{font-size:48px}
 #v-ins .tally{display:grid}
@@ -623,15 +619,11 @@
 #v-ins .a-data .mon .pc .trk{--ph:132px}
 @media (min-width:1700px){ #v-ins .a-days .days .pc .trk{--pw:12px} #v-ins .a-data .mon .pc .trk.pair > span{--pw:7px} }
 @media (max-width:1100px){
-  #v-ins .col{grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"bar bar" "hero out" "days days" "eve eve" "heat heat" "act apps" "data data"}
-  #v-ins .col:has(.a-act.solo){grid-template-areas:"bar bar" "hero out" "days days" "eve eve" "heat heat" "act act" "data data"}
-  #v-ins .col:has(.a-hero.nop){grid-template-areas:"bar bar" "hero out" "heat heat" "act act" "data data"}
+  #v-ins .col{grid-template-columns:repeat(12,minmax(0,1fr))}
   #v-ins .a-eve .hrs .pc .trk{--pw:8px}
 }
 @media (max-width:760px){
-  #v-ins .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "hero" "days" "out" "eve" "heat" "act" "apps" "data"}
-  #v-ins .col:has(.a-act.solo){grid-template-areas:"bar" "hero" "days" "out" "eve" "heat" "act" "data"}
-  #v-ins .col:has(.a-hero.nop){grid-template-areas:"bar" "hero" "out" "heat" "act" "data"}
+  #v-ins .col{grid-template-columns:minmax(0,1fr)}
   #v-ins .a-days .days{--min:104px}
   #v-ins .a-days .th .r.legend{flex-basis:auto; margin-left:auto}
   #v-ins .a-days .th .note{order:3; flex-basis:100%}
@@ -639,11 +631,9 @@
 
 /* ---------- Map: full width, a grid of rows so the columns end level.
    left column = the answer and who carries/serves it; main area = the globe (a whole sphere in its own card), the countries and the evidence. ---------- */
-#v-map .col{grid-template-columns:var(--lcol) minmax(0,1fr) clamp(340px,26vw,440px);
-  grid-template-areas:"bar bar bar" "hero globe ctry" "who globe ctry" "own top top"}
-#v-map .col > .fbar{grid-area:bar}
-#v-map .col .g2{display:contents}
-#v-map .a-hero{grid-area:hero} #v-map .a-globe{grid-area:globe} #v-map .a-who{grid-area:who} #v-map .a-ctry{grid-area:ctry} #v-map .a-own{grid-area:own} #v-map .a-top{grid-area:top}
+#v-map .col{grid-template-columns:repeat(12,minmax(0,1fr))}
+#v-map .col > .fbar{grid-column:1 / -1}
+#v-map .col .g2{display:grid;grid-column:1 / -1;grid-template-columns:repeat(12,minmax(0,1fr));gap:inherit;min-width:0}
 #v-map .col .wait{grid-column:1 / -1}
 #v-map .a-hero .num{font-size:48px}
 #v-map .facts{display:grid}
@@ -653,7 +643,7 @@
 #v-map .a-globe > .th,#v-map .a-globe > .behind{position:relative; z-index:2; pointer-events:none}
 #v-map .a-globe > .behind{pointer-events:auto}
 #v-map .a-globe .behind .xpill{height:28px; background:var(--tile); box-shadow:var(--lift)}
-#v-map .a-globe .credit{position:absolute; right:var(--s5); bottom:var(--s5); z-index:2; font-size:var(--fs-micro); line-height:16px; color:var(--t3); max-width:46%; text-align:right}
+#v-map .a-globe .credit{position:static; clear:both; margin-top:8px; padding-top:6px; z-index:2; font-size:var(--fs-micro); line-height:16px; color:var(--t3); max-width:none; text-align:right; border-top:1px solid var(--hair)}
 #v-map .a-globe .credit a{color:inherit}
 /* who carries it: one row per carrier, number and name beside its 100-dot waffle */
 #v-map .a-who .waf{grid-template-columns:minmax(0,1fr); gap:var(--s4); flex:1; align-content:space-between}
@@ -671,7 +661,7 @@
   #v-map .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "hero" "globe" "who" "ctry" "own" "top"}
   #v-map .a-globe{height:min(118vw,480px); min-height:0}
   #v-map .a-globe .th .note{display:none}
-  #v-map .a-globe .credit{left:var(--s4); right:var(--s4); bottom:var(--s3); max-width:none; text-align:left}
+  #v-map .a-globe .credit{max-width:none; text-align:left}
   #v-map .a-who .waf .dots{--wd:6px}
 }
 
@@ -724,8 +714,8 @@
 }
 
 /* ---------- Radios v2: a card per band, the coverage entry beside them, every Wi-Fi device underneath ---------- */
-#v-radios .col{grid-template-columns:minmax(0,1fr) minmax(0,1fr) clamp(320px,24vw,380px)}
-#rBands{display:contents}
+#v-radios .col{grid-template-columns:repeat(12,minmax(0,1fr))}
+#rBands{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--v2-gap,14px);grid-column:1 / -1;min-width:0;width:100%}
 #v-radios .rgrid{grid-template-columns:repeat(7,minmax(0,1fr))}
 #v-radios .swarm{margin-top:0}
 #v-radios .lg i.sq2{border-radius:2px}

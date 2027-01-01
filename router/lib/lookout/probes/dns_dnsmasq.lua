@@ -48,21 +48,33 @@ function M.logging()
 end
 
 -- both dnsmasq line formats: plain log-queries, and log-queries=extra ("<serial> <client>/<port> ...")
+-- Preserves (txid, client, sport) on query, forwarded, reply, and cached lines so interleaved transactions never collide!
 function M.parse_line(line)
-  local qt, dom, ip = line:match("query%[(%w+)%] (%S+) from (%S+)")
+  local txid, cip, sport = line:match("dnsmasq%[%d+%]:%s*(%d+)%s+([%x%.:]+)/(%d+)%s+")
+  if not txid then
+    txid, cip, sport = line:match(":%s*(%d+)%s+([%x%.:]+)/(%d+)%s+")
+  end
+  local id_n = txid and tonumber(txid) or nil
+  local qt, dom, ip = line:match("query%[(%w+)%]%s+(%S+)%s+from%s+(%S+)")
   if qt then
-    return { kind = "query", qtype = qt, name = dom:lower(), client = ip, id = tonumber(line:match(": (%d+) [%x%.:]+/%d+ query%[") or "") }
+    return { kind = "query", qtype = qt, name = dom:lower(), client = ip or cip, id = id_n, sport = sport }
   end
-  if line:find("query[", 1, true) then return { kind = "other" } end
-  local bd = line:match("adblock%.hosts (%S+) is 0%.0%.0%.0")
-  if bd then return { kind = "blocked", name = bd:lower(), value = "0.0.0.0" } end
-  local k, d2, ans = line:match(" (%a+) (%S+) is (%S+)")
+  if line:find("query[", 1, true) then return { kind = "other", id = id_n, client = cip, sport = sport } end
+  local bd = line:match("adblock%.hosts%s+(%S+)%s+is%s+0%.0%.0%.0")
+  if bd then return { kind = "blocked", name = bd:lower(), value = "0.0.0.0", id = id_n, client = cip, sport = sport } end
+  local k, d2, ans = line:match("%s(%a+)%s+(%S+)%s+is%s+(%S+)")
   if k == "reply" or k == "cached" then
+    if ans == "NODATA" or ans == "NODATA-IPv4" or ans == "NODATA-IPv6" then
+      return { kind = "nodata", name = d2:lower(), value = ans, cached = k == "cached", id = id_n, client = cip, sport = sport }
+    end
+    if ans == "NXDOMAIN" then
+      return { kind = "nxdomain", name = d2:lower(), value = ans, cached = k == "cached", id = id_n, client = cip, sport = sport }
+    end
     local kind = (ans == "SERVFAIL" or ans == "REFUSED") and "failed" or ans == "<CNAME>" and "cname" or "answer"
-    return { kind = kind, name = d2, value = ans, cached = k == "cached" }
+    return { kind = kind, name = d2, value = ans, cached = k == "cached", id = id_n, client = cip, sport = sport }
   end
-  if line:find(" forwarded ", 1, true) then return { kind = "forwarded" } end
-  return { kind = "other" }
+  if line:find(" forwarded ", 1, true) then return { kind = "forwarded", id = id_n, client = cip, sport = sport } end
+  return { kind = "other", id = id_n, client = cip, sport = sport }
 end
 
 ------------------------------------------------------------------ probe interface

@@ -3,6 +3,56 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 2.0.0 (2027-01-01)
+
+Major portal release introducing customizable multi-page Bento layouts, router-level & per-device app blocking, a built-in OpenWrt admin suite, unified `LK_CHARTS`, redesigned VPN/Topology/Device Detail/Channel Analysis views, and full OpenWrt `24.10` (`opkg`/`.ipk`) + `25.12+` (`apk`/`.apk`) portability.
+
+> **Baseline carried forward from `v1.0.6`**: built-in `httpd.lua` web server, delta/SSE live updates, `.sen` privacy redaction, `#pfRedactChk` in-memory diagnostics redaction toggle, `Home country (auto)` timezone detection, and flat collector memory management.
+
+### New Features
+- **Router-Level & Per-Device App Blocking**:
+  - `dnsmasq-full` `conf-dir` auto-discovery (OpenWrt 24.10 `ujail`-safe) with collision-proof shared `inet lookout_devblk` `d4_<id>` / `d6_<id>` `nftables` sets and synchronous startup `reapply_blocks()`.
+  - `Strong Blocking` (`v2_strict_blocking`) for DNS/DoT/DoH bypass prevention (redirects IPv4/IPv6 port 53, rejects outbound port 853, blocks DoH/Private Relay canaries).
+  - 3-column App Blocker UI: `Active Apps`, `Popular / General Apps` with exact multi-domain grouping (e.g., YouTube 8 domains, Reddit 10 domains), and `App Categories` (`Messenger`, `Streaming`, `Social`, `Gaming`, `AI`) with partial states and expandable `Show domains`.
+  - Custom domain blocking with infrastructure/connectivity-check warnings, grouped `Active Blocked Apps` widget with a single header `Manage` button, optimistic pending chip spinners, and direct per-device unblock.
+  - Integrated `Allowed Domains` and `Blocked Devices` management.
+- **LuCI Companion & Built-In OpenWrt Admin Suite**:
+  - `luci-app-lookout` companion (`Status → lookout` one-time `rpcd` handoff login), updated `rvcool5/Lookout-Mxv` package URLs, `rpcd` reload in `postinst`/`postrm`, and `.ipk` + `.apk` builds.
+  - `51` `v2_*` backend ops across `17` dedicated routes: `Interfaces & DNS`, `Wi-Fi & Repeater`, `LAN & DHCP`, `Channel Analysis`, `Package Manager` (`opkg`/`apk`), `Router Access (SSH Dropbear)`, `Processes & Performance`, `Diagnostics & Doctor`, `Backup & Reset`, `Speedtest`, `LAN Speed`, `Ad Blocking`, `VPN`, and `Remote Access`.
+- **Customizable Multi-Page Widget Engine & Theme Studio**:
+  - 3-section `Customize` modal (`Active on this page`, collapsed `More widgets for this page`, and `From other pages`), live drag-and-drop / width (`1/4`–`Full`) / height (`Short`/`Med`/`Tall`) on-canvas editing, `xPage: true` cross-page portability, independent `dev_kpi` / `dev_toolbar` / `dev_list` toggles, `ui-prefs.json` server persistence, `pruneOffCrossPage()`, `sanitizeLayouts()`, and atomic `Reset All Layouts`.
+  - Live theme presets (`Forest/Emerald`, `Sunset`, `Berry/Amethyst`, `Ocean/Blue`, `Aurora`, `Midnight Neon`) with automatic green-hue `--lk-ul-color` indigo contrast (`#6366f1` light / `#818cf8` dark) so Download and Upload remain distinct on every theme.
+  - Custom `Interface Roles` labels.
+- **Unified `window.LK_CHARTS` Engine (`kit.js`)**: Zero-dependency Fritsch-Carlson monotone cubic splines with bounds clamping, `niceMax()` Y-axis ticks, soft vertical area gradients, hairline dashed grids, circular HTML overlay live-head dots, and frosted crosshair hover tooltips.
+- **Control Center `Quick Actions`**: `Wi-Fi`, local client-side password-only `Wi-Fi QR` modal (scannable with Privacy Eye on), `Guest Wi-Fi` timer toggle, `Pause Internet`, and `Reboot`.
+- **VPN Rolling Activity Graph**: Client-side `window.__vpnHist` 60-sample rolling `Tunnel Activity` graph (with linear segment guard when `< 4` samples) and proportional `Total Usage Split` RX/TX bar.
+- **Boot-Time `lookout-prep` & Extended `lookout doctor`**: `/etc/init.d/lookout-prep` ensures `dns.log` permissions and inode/fd attachment before `dnsmasq`, enabled automatically in `postinst` and `install.sh`, alongside expanded `lookout doctor` package and invariant checks.
+
+### Redesigned & Upgraded vs. v1.0.6
+- **`VPN Connections`**: Constrained `1040px` Apple Settings / Tailscale layout with single-row mobile header, 4 floating metric pills, compact `Kill Switch` capsule, right-aligned `VPN DNS` toggle on desktop & mobile, and live rolling throughput.
+- **`Topology`**: Seamless `112px` `topoFlowTier` loop scaling up to `~193 px/s` for heavy traffic, dot-grid background, deduplicated headers, and wrapped responsive legend.
+- **`Device Detail`**: Rolling 24h `Traffic History` from `d.act` 15-minute buckets with IST-safe even 6-hour X-axis ticks (`[0, 6, 12, 18, 23]`); bottom-anchored `Last 24 Hours` Activity vs. Signal (`dBm`); contained `76px` `Device Statistics` sparkline + `2×2` KPIs + segmented Signal Quality bar.
+- **`Channel Analysis` & Navigation**: Real dual-band channel scoring, custom picker, unified `Apply Recommended` buttons, floating transparent `Client Devices` toolbar + anchored `#fpane`, floating mobile sub-tab pills, deduplicated `Performance` Overview/Thermal cards, `2×2` `ISP Uptime & Score`, and `1fr` `Who runs the servers`.
+
+### Security & Hardening
+- **`backup_restore()` traversal validation**: Rejects leading `/`, `..`, control chars, and paths outside `etc/config/` or `etc/lookout/` via `tar tzf`.
+- **HTTP security headers**: Added `Referrer-Policy: no-referrer` alongside `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, CSRF headers, constant-time auth + backoff, `/dev/urandom` sessions, and `HttpOnly; SameSite=Strict` cookies.
+- **Transport notice**: Plain LAN HTTP is not encrypted in transit; use an SSH tunnel, WireGuard, Tailscale, or an HTTPS reverse proxy for remote access.
+
+### Cross-Router OpenWrt 24.10 & 25.12 Portability
+- Dynamic `opkg`/`.ipk` and `apk`/`.apk` auto-detection across `doctor.lua`, `v2.lua`, `update.lua`, and `install.sh`.
+- Removed single-router assumptions (hardcoded hostname, `/srv/lookout` cron paths, legacy `TheRohit/lookout` URLs while preserving `PKG_MAINTAINER` upstream credit).
+
+### Bug Fixes
+- Fixed blank unrecoverable page after blocking an app in Per-Device Overview (`drawDetail()` `try/finally` visibility guard, isolated redraw `try/catch`, unconditional `.view.on` enforcement) and sticky `#xtip` dismissal on `pointerdown`/`click`.
+- Fixed blank VPN page at `/vpn#tools/vpn` (normalized SPA route to `/#tools/vpn`, placeholder replacement guard, `close()` timer/drawn cleanup, and immediate post-mutation `load(true)` refresh).
+- Fixed Dashboard/Device Detail `blk_*` widgets leaking into `Client Devices` (`ensurePageWidgets` & `applyPageLayout` ignore `#detail`/`.v2-ab-cols`, `sanitizeLayouts()` strips untagged `blk_*` while preserving explicit `xPage: true`).
+- Fixed `Settings → Access & Privacy` card shuffle, `Device Statistics` sparkline overflow onto KPI tiles, and `Forest/Emerald` DL/UL green-on-green clash.
+- Fixed GitHub update checker `fetch failed (2048)` (`M.API` `releases/latest` primary, explicit `User-Agent`/`Accept`, wait-status decoding, prerelease-aware semver `2.0.0-r1 == 2.0.0 > v1.0.6`).
+- Fixed `Map` solid semantic bar fills, front-hemisphere globe clipping + offset-aligned DOM pins, and reconciled `Abroad %` between hero legend and `Who carries it`.
+- Fixed `Insights` oversized red `X` icon (`svg:not(.si)` + `12px` lock) and `Evenings` bottom padding + `12p` noon label.
+- Skipped redundant `$SITE/v$V/$1` probes in `install.sh` when `SITE == RAW`.
+
 ## 1.0.6 (2026-12-22)
 
 ### Upstream v2.1.1 Merge, Diagnostics Redaction, Auto Home Country & UI Polish

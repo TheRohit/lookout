@@ -47,10 +47,10 @@ local function read_wan_sta_link(L, t)
     state.wan_link = { ifname = wan_if, connected = false }
     return state.wan_link
   end
-  local sig = tonumber(out:match("signal:%s*(%-?%d+)"))
-  local tx_mbps = tonumber(out:match("tx bitrate:%s*([%d%.]+)%s*MBit/s"))
-  local rx_mbps = tonumber(out:match("rx bitrate:%s*([%d%.]+)%s*MBit/s"))
-  local freq = tonumber(out:match("freq:%s*(%d+)"))
+  local sig = tonumber((out:match("signal:%s*(%-?%d+)")))
+  local tx_mbps = tonumber((out:match("tx bitrate:%s*([%d%.]+)%s*MBit/s")))
+  local rx_mbps = tonumber((out:match("rx bitrate:%s*([%d%.]+)%s*MBit/s")))
+  local freq = tonumber((out:match("freq:%s*(%d+)")))
   state.wan_link = { ifname = wan_if, connected = true, signal_dbm = sig, tx_mbps = tx_mbps, rx_mbps = rx_mbps, freq = freq }
   return state.wan_link
 end

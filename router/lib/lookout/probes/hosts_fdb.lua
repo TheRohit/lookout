@@ -33,7 +33,7 @@ function M.parse_bridge_fdb(text, br)
       mac = mac:lower()
       if individual(mac) then
         out[mac] = port
-        vlans[mac] = tonumber(line:match(" vlan (%d+)"))
+        vlans[mac] = tonumber((line:match(" vlan (%d+)")))
       end
     end
   end

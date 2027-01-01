@@ -250,6 +250,10 @@ esac
 # user sees: $QUIET) ----
 case $kind in
   apk|ipk)
+    if [ -x /etc/init.d/lookout-prep ]; then
+      /etc/init.d/lookout-prep enable >/dev/null 2>&1 || true
+      /etc/init.d/lookout-prep start >/dev/null 2>&1 || true
+    fi
     url=$(lookout url 2>/dev/null | head -n 1 || true)
     if [ "$(lookout _get setup.state 2>/dev/null || true)" = complete ]; then
       say "lookout $V is running: ${url:-run: lookout url}"
@@ -259,7 +263,8 @@ case $kind in
       [ -n "$code" ] && [ -n "$url" ] && say "  Open:        $url#setup=$code"
       [ -n "$code" ] && say "  Setup code:  $code"
       say "  Or run:      lookout setup"
-    fi ;;
+    fi
+    say "Tip: run 'lookout doctor' to check optional packages (ca-bundle, dnsmasq-full, conntrack, curl)." ;;
 esac
 return 0
 }
@@ -285,7 +290,7 @@ which_release() {
     return 0
   fi
   src=; rawv=
-  if latest_of "$SITE/latest/VERSION"; then
+  if [ "$SITE" != "$RAW" ] && latest_of "$SITE/latest/VERSION"; then
     src=site; [ -n "$V" ] || V=$latest
   elif latest_of "$RAW/VERSION"; then
     rawv=$latest
@@ -432,7 +437,7 @@ fetch() {
     cp "$LOOKOUT_FROM/$1" "$tmp/$1" 2>/dev/null || die "$1 is not in $LOOKOUT_FROM; nothing was changed"
     return 0
   fi
-  if [ "$src" = site ] && dl "$SITE/v$V/$1" "$tmp/$1"; then return 0; fi
+  if [ "$src" = site ] && [ "$SITE" != "$RAW" ] && dl "$SITE/v$V/$1" "$tmp/$1"; then return 0; fi
   if [ -z "$rawv" ]; then
     if latest_of "$RAW/VERSION"; then rawv=$latest; else rawv=unknown; fi
   fi

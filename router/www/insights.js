@@ -30,8 +30,12 @@ const clock = d => { const h = d.getHours(), m = String(d.getMinutes()).padStart
 const sum = a => a.reduce((x, y) => x + (y || 0), 0);
 const rlong = n => n === 90 ? '3 months' : n === 365 ? '12 months' : n + ' days';
 
-const enabled = n => INS.available(n, I.source);
-const rng = () => enabled(I.range) ? I.range : 30;
+const enabled = n => {
+  const rDays = Number((window.V2 && window.V2.retentionDays) || 0);
+  if (rDays > 0) return n <= rDays || (n === 30 && rDays >= 30);
+  return INS.available(n, I.source);
+};
+const rng = () => enabled(I.range) ? I.range : (Number((window.V2 && window.V2.retentionDays) || 30) >= 30 ? 30 : 7);
 const current = () => INS.range(I, rng());
 
 const SC = { ok: 'var(--ok)', slow: 'var(--slow)', drop: 'var(--drop)', off: 'var(--off)' };
@@ -265,6 +269,9 @@ function paint(force) {
   const mTop = Math.max(1, ...rx, ...tx) * 1.05;
   pcols($('insMon'), D.map((d, i) => ({ pair: [{ v: d.x ? rx[i] / mTop : null, c: 'var(--cat-1)' }, { v: d.x ? tx[i] / mTop : null, c: 'var(--cat-2)' }], nd: !d.x, lb: lbl(d.d, i), cur: i === N - 1,
     tip: `<b>${dlong(d.d)}</b> · ${d.x ? `${gb(rx[i])} down, ${gb(tx[i])} up` : 'no data yet'}` })));
+  if (window.V2 && window.V2.applyPageLayout) {
+    try { window.V2.applyPageLayout('insights'); } catch (_) {}
+  }
 }
 
 /* long ranges: 7-day groups ending today (3 months) or calendar months (12 months) */
@@ -308,6 +315,7 @@ function complaint(M, bad, drops) {
 async function load() {
   if (!await INS.refresh(I, { maxAge: 60000 }, rng)) return;
   paint(false);
+  if (window.V2 && window.V2.reapplyLayoutIfIdle) { try { window.V2.reapplyLayoutIfIdle('insights'); } catch (e) {} }
 }
 const draw = () => { if (!I.busy && Date.now() - I.at > 60000) load(); paint(false); };
 
@@ -316,7 +324,8 @@ const tip = $('xtip');
 // Closing a menu exposes the content beneath the stationary pointer. Wait
 // for the next deliberate movement before showing that content's tooltip.
 let menuPoint;
-const showTip = e => { const t = e.target.closest && e.target.closest('.view.nv [data-tip]'); if (!t || !t.dataset.tip) return;
+const showTip = e => { if (document.body.classList.contains('v2-editing')) { hideTip(); return; }
+  const t = e.target.closest && e.target.closest('.view.nv [data-tip]'); if (!t || !t.dataset.tip) return;
   if (e.type === 'pointerover' && menuPoint && Math.abs(e.clientX - menuPoint.x) < 1 && Math.abs(e.clientY - menuPoint.y) < 1) return;
   if (t.closest('#v-settings .kv')) return;   // Settings prints these under the row label instead
   tip.innerHTML = t.dataset.tip; tip.classList.add('on');
@@ -324,7 +333,13 @@ const showTip = e => { const t = e.target.closest && e.target.closest('.view.nv 
 const hideTip = () => tip.classList.remove('on');
 document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip);
 document.addEventListener('pointerout', e => { if (e.target.closest && e.target.closest('.view.nv [data-tip]')) hideTip(); });
+document.addEventListener('pointerdown', hideTip, true);
+document.addEventListener('click', hideTip);
+document.addEventListener('mouseleave', hideTip);
 document.addEventListener('focusout', hideTip);
+window.addEventListener('blur', hideTip);
+window.addEventListener('hashchange', hideTip);
+window.addEventListener('scroll', hideTip, { passive: true });
 $('main').addEventListener('scroll', () => { hideTip(); closeMenu(); }, { passive: true });
 
 const menu = $('xmenu'); let menuFor = null;
@@ -357,7 +372,7 @@ document.addEventListener('click', e => {
       }
       closeMenu(true); f && f.go(); return; }
     if (!t.closest('#xmenu')) closeMenu();
-    if (t.closest('#insCmp')) { const on = $('insDraft').classList.toggle('on'), c = $('insCmp'); c.setAttribute('aria-expanded', on); c.closest('.g2').classList.toggle('open', on); c.textContent = on ? 'Hide complaint' : `Write complaint to ${ispTo()}`; }
+    if (t.closest('#insCmp')) { const on = $('insDraft').classList.toggle('on'), c = $('insCmp'); c.setAttribute('aria-expanded', on); const g2 = c.closest('.g2'); if (g2) g2.classList.toggle('open', on); c.textContent = on ? 'Hide complaint' : `Write complaint to ${ispTo()}`; }
     if (t.closest('#insCopy')) copyText($('insDraftT').textContent, 'Complaint copied');
     return;
   }
@@ -365,7 +380,7 @@ document.addEventListener('click', e => {
   hideTip(); closeMenu(); menuFor = b; b.setAttribute('aria-expanded', 'true');
   const items = menu._items = menuItems(b.dataset.menu), sel = items.some(x => 'on' in x);
   if (['range', 'when'].includes(b.dataset.menu) && items.some(x => x.off)) {
-    items.push({ href: 'setup.html#step=storage', t: 'Storage and history', sub: 'Keep up to a year on USB.' });
+    items.push({ t: 'Storage and history', sub: 'Keep up to a year on USB.', go: () => { if (window.V2 && window.V2.openStorageSettings) window.V2.openStorageSettings(); else if (window.V2_GO) window.V2_GO('settings'); } });
   }
   if (b.dataset.menu === 'nodes') menu.setAttribute('aria-label', 'Switch dashboard'); else menu.removeAttribute('aria-label');
   // an item with href is a link (the lookout switcher): a menuitem that opens another page, its
@@ -413,5 +428,5 @@ document.addEventListener('keydown', e => {
 // the reference lines are placed in pixels, so redraw when the column changes width
 if (window.ResizeObserver) { let w = 0; new ResizeObserver(es => { const n = Math.round(es[0].contentRect.width); if (n !== w) { w = n; if (I.data) paint(true); } }).observe($('v-ins').querySelector('.col')); }
 
-window.LK_INS = { draw, clear: () => INS.clearView(I) };
+window.LK_INS = { draw, clear: () => INS.clearView(I), data: () => I.data };
 })();

@@ -65,17 +65,23 @@ const col = id => `var(--pc${P.shown && P.shown.has(id) ? SLOT[id] : 0})`;
 const sw = id => `<i class="psw" style="background:${col(id)}" aria-hidden="true"></i>`;
 
 /* ---------- data ---------- */
-async function poll() {
-  if (P.busy) return; P.busy = true;
+async function poll(force) {
+  if (P.busy && !force) return;
+  P.busy = true;
   const epoch = P.epoch;
   try {
-    const j = await call('x', 'perf', null, null, { rev: P.data ? P.rev : null, onRev: r => { if (epoch === P.epoch) P.rev = r; } });
+    const req = call('x', 'perf', null, null, { rev: P.data && !force ? P.rev : null, onRev: r => { if (epoch === P.epoch) P.rev = r; } });
+    const j = await Promise.race([req, new Promise((_, rej) => setTimeout(() => rej(new Error('Request timed out after 8s')), 8000))]);
     if (epoch !== P.epoch) return;
-    if (j !== null) P.data = j.disabled ? null : j;
-    P.err = '';
+    if (j !== null) {
+      if (j.disabled) { P.data = null; P.err = 'Performance Monitoring is off. Enable it in System → Storage & Features.'; }
+      else { P.data = j; P.err = ''; }
+    } else {
+      P.err = '';
+    }
   }
-  catch (f) { if (epoch !== P.epoch) return; if (f.kind !== 'auth') P.err = say(f); }
-  P.busy = false; P.at = P.data || P.err ? Date.now() : 0; paint();
+  catch (f) { if (epoch !== P.epoch) return; if (f.kind !== 'auth') P.err = f.message || say(f); }
+  P.busy = false; P.at = P.data || P.err ? Date.now() : 0; paint(true);
 }
 const doc = () => obj(P.data);
 const rState = () => obj(L.D && L.D() && L.D().router);
@@ -99,7 +105,7 @@ const RANGE = { h: 'in the last hour', d: 'in the last 24 hours' };
 
 /* ---------- the page ---------- */
 const wait = (b, s) => put('pfBody', `<div class="wait"><div class="xbig xstate">${b}</div><div class="sub">${s}</div></div>`);
-const card = (cls, inner) => `<div class="card2 ${cls}">${inner}</div>`;
+const card = (cls, inner, wk) => `<div class="card2 ${cls}"${wk ? ` data-widget-key="${wk}"` : ''}>${inner}</div>`;
 
 function diagPanel() {
   const st = (L.D && L.D()) || {};
@@ -135,7 +141,7 @@ function diagPanel() {
     ? items.map(a => `<div style="padding:8px 10px;border-radius:9px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.26);">` +
         `<div style="font-weight:600;font-size:12px;color:#b45309;">${esc(a.title)}</div>` +
         `<div class="dim small" style="margin-top:2px;">${esc(a.detail)}</div></div>`).join('')
-    : `<div style="padding:9px 11px;border-radius:9px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.22);font-size:12px;color:#15803d;">${okMsg}</div>`;
+    : `<div class="v2-empty-mid"><div style="padding:10px 14px;border-radius:10px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.22);font-size:12px;color:#15803d;text-align:center;">${okMsg}</div></div>`;
 
   const renderIncList = (items, emptyMsg) => items.length
     ? items.slice(0, 10).map(e => {
@@ -144,64 +150,100 @@ function diagPanel() {
           `<div style="min-width:0;"><b>${esc(e.title)}</b><div class="dim small">${esc(e.detail)}</div></div>` +
           `<span class="dim small nowrap">${esc(dt)}</span></div>`;
       }).join('')
-    : `<p class="dim small" style="margin:6px 0 0;">${emptyMsg}</p>`;
+    : `<div class="v2-empty-mid"><p class="dim small" style="margin:0;text-align:center;">${emptyMsg}</p></div>`;
 
-  const subCard = (title, countTxt, bodyHtml) =>
-    `<div class="card2" style="margin:0;padding:12px 14px;min-width:0;display:flex;flex-direction:column;">` +
-    `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">` +
-    `<b style="font-size:12.5px;">${title}</b><span class="dim small">${countTxt}</span></div>` +
-    `<div style="max-height:205px;overflow-y:auto;padding-right:4px;display:flex;flex-direction:column;gap:6px;">${bodyHtml}</div></div>`;
+  const subCard = (wid, title, countTxt, bodyHtml) =>
+    `<div class="card2 v2-diag-pair" data-wid="${wid}" data-widget-key="${wid}" style="margin:0;padding:14px 16px;min-width:0;display:flex;flex-direction:column;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex:none;">` +
+    `<b style="font-size:13px;">${title}</b><span class="dim small">${countTxt}</span></div>` +
+    `<div class="v2-diag-list">${bodyHtml}</div></div>`;
 
-  return `<div class="card2" style="margin:0;padding:14px 16px;">` +
-    `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">` +
+  const netHdr = `<div class="card2" data-wid="diag_health_ov" data-widget-key="diag_health_ov" style="margin:0;padding:14px 16px;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">` +
     `<div><b style="font-size:14px;">Network Health &amp; Latency Diagnostics</b>` +
     `<div class="dim small" style="margin-top:2px;">${pingInfo}${staInfo}</div></div>` +
     `<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${badgeBg};color:${badgeCol};">${badgeTxt}</span>` +
-    `</div>` +
-    `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:stretch;">` +
-    subCard('Active Latency &amp; Bufferbloat Alerts', `${latAlerts.length} active`, renderAlertList(latAlerts, 'No active WAN bufferbloat or hop-latency spikes.')) +
-    subCard('Active Wi-Fi Link &amp; Retry Alerts', `${linkAlerts.length} active`, renderAlertList(linkAlerts, 'All Wi-Fi PHY link rates and retry ratios are normal.')) +
-    subCard('Recent Latency Incidents', `${latEvs.length} logged`, renderIncList(latEvs, 'No recent ping or device latency spikes logged.')) +
-    subCard('Recent Link &amp; Retry Incidents', `${linkEvs.length} logged`, renderIncList(linkEvs, 'No recent Wi-Fi rate drops or retry bursts logged.')) +
     `</div></div>`;
+
+  return `${netHdr}` +
+    subCard('diag_lat_alerts', 'Active Latency &amp; Bufferbloat Alerts', `${latAlerts.length} active`, renderAlertList(latAlerts, 'No active WAN bufferbloat or hop-latency spikes.')) +
+    subCard('diag_link_alerts', 'Active Wi-Fi Link &amp; Retry Alerts', `${linkAlerts.length} active`, renderAlertList(linkAlerts, 'All Wi-Fi PHY link rates and retry ratios are normal.')) +
+    subCard('diag_lat_inc', 'Recent Latency Incidents', `${latEvs.length} logged`, renderIncList(latEvs, 'No recent ping or device latency spikes logged.')) +
+    subCard('diag_link_inc', 'Recent Link &amp; Retry Incidents', `${linkEvs.length} logged`, renderIncList(linkEvs, 'No recent Wi-Fi rate drops or retry bursts logged.'));
 }
 
 function paint(force) {
   const d = doc();
-  if (!P.data) return P.err ? wait(`Could not read the ${L.box()}'s performance`, esc(P.err)) : wait('Reading the processor and memory', 'The first numbers arrive in a few seconds.');
-  if (d.pending) return wait('Reading the processor and memory', 'The first numbers arrive in a few seconds.');
-  const h = hist(), mode = P.sort === 'mem' ? 'mem' : (P.sort === 'net' ? 'net' : 'cpu'), isMem = mode === 'mem';
+  const mode = P.sort === 'mem' ? 'mem' : (P.sort === 'net' ? 'net' : 'cpu'), isMem = mode === 'mem';
+  if (mode === 'net') {
+    const capPct = P.capturing ? Math.min(100, Math.max(4, Math.round(((30 - (P.capLeft || 0)) / 30) * 100))) : (P.capDone ? 100 : 0);
+    const capBanner = (P.capturing || P.capDone)
+      ? `<div class="card2" id="pfCapBanner" style="margin:0;padding:12px 14px;border:1px solid ${P.capturing ? 'rgba(37,99,235,.35)' : 'rgba(22,163,74,.35)'};background:${P.capturing ? 'rgba(37,99,235,.07)' : 'rgba(22,163,74,.08)'};">` +
+        `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">` +
+        `<b style="font-size:13px;color:${P.capturing ? '#1d4ed8' : '#15803d'};">${P.capturing ? `Capturing complete router diagnostics for 30 seconds — ${P.capLeft}s remaining` : `Diagnostic capture complete (${P.capSamples || 11} samples) — Report downloaded`}</b>` +
+        `<span class="dim small">${P.capturing ? 'Sampling WAN latency, Wi-Fi links, CPU &amp; memory every 3s...' : 'Click "Download Diagnostics Again" to save another copy'}</span>` +
+        `</div><div class="pfbar"><i style="width:${capPct}%;background:${P.capturing ? '#2563eb' : '#16a34a'};transition:width .4s ease;"></i></div></div>`
+      : '';
+    // Strictly Network Diagnostics: NO Memory warning, NO Processor Overview, NO Memory Overview!
+    const pfNetEl = $('pfBody');
+    if (pfNetEl) pfNetEl.style.visibility = 'hidden';
+    put('pfBody', `<div class="v2-bento-zone" data-bento-page="diagnostics">${netOverviewCard()}${diagPanel()}</div>${capBanner}${capToolbar()}`);
+    if (window.V2 && window.V2.applyPageLayout) { try { window.V2.applyPageLayout('diagnostics'); } catch (e) {} }
+    if (pfNetEl) pfNetEl.style.visibility = '';
+    return;
+  }
+  if (!P.data) return P.err
+    ? wait(`Could not read the ${L.box()}'s performance`, `${esc(P.err)}<div style="margin-top:10px;"><button type="button" class="btn pri" id="pfRetryBtn">Retry</button></div>`)
+    : wait('Reading the processor and memory', 'The first numbers arrive in a few seconds.');
+  if (d.pending) return wait('Reading the processor and memory', 'The first numbers arrive in a few seconds.<div style="margin-top:10px;"><button type="button" class="btn" id="pfRetryBtn">Refresh Now</button></div>');
+  const h = hist();
   P.shown = new Set(h.t.length >= 2 ? shown(h) : ORDER);
   const was = $('pfBody').__h;
   const ae = document.activeElement;
   if (!force && ae && ae.id === 'pfRangeSel' && $('pfBody').contains(ae)) return;
-  const bodySection = mode === 'net'
-    ? diagPanel()
-    : ((isMem ? memKpis(d) : cpuKpis(d))
-      + histHeader(isMem)
-      + `<div class="pfhist-grid">${isMem ? memChartCard(d, h) : cpuChartCard(d, h)}${peaks(h, isMem)}</div>`
-      + (isMem ? `<div class="pfrow">${servicesMem(d)}<div class="pfside">${memory(d)}</div></div>` : servicesCpu(d, h)));
-  const capPct = P.capturing ? Math.min(100, Math.max(4, Math.round(((30 - (P.capLeft || 0)) / 30) * 100))) : (P.capDone ? 100 : 0);
-  const capBanner = (P.capturing || P.capDone)
-    ? `<div class="card2" id="pfCapBanner" style="margin:10px 0 12px;padding:12px 14px;border:1px solid ${P.capturing ? 'rgba(37,99,235,.35)' : 'rgba(22,163,74,.35)'};background:${P.capturing ? 'rgba(37,99,235,.07)' : 'rgba(22,163,74,.08)'};">` +
-      `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">` +
-      `<b style="font-size:13px;color:${P.capturing ? '#1d4ed8' : '#15803d'};">${P.capturing ? `Capturing complete router diagnostics for 30 seconds — ${P.capLeft}s remaining` : `Diagnostic capture complete (${P.capSamples || 11} samples) — Report downloaded`}</b>` +
-      `<span class="dim small">${P.capturing ? 'Sampling WAN latency, Wi-Fi links, CPU &amp; memory every 3s...' : 'Click "Download Diagnostics Again" to save another copy'}</span>` +
-      `</div>` +
-      `<div class="pfbar"><i style="width:${capPct}%;background:${P.capturing ? '#2563eb' : '#16a34a'};transition:width .4s ease;"></i></div>` +
-      `</div>`
-    : '';
   const html = notice(d)
-    + systemOverview(d, h)
-    + toolbar(mode)
-    + capBanner
-    + bodySection;
+    + `<div class="v2-bento-zone" data-bento-page="processes" data-pf-grid="top">${cpuMemOverview(d, h)}${isMem ? memKpis(d) : cpuKpis(d)}</div>`
+    + histHeader(isMem)
+    + `<div class="v2-bento-zone" data-bento-page="processes" data-pf-grid="hist">${isMem ? memChartCard(d, h) : cpuChartCard(d, h)}${peaks(h, isMem)}${isMem ? `<div class="pfrow">${servicesMem(d)}<div class="pfside">${memory(d)}</div></div>` : servicesCpu(d, h)}</div>`;
+  const pfEl = $('pfBody');
+  if (pfEl) pfEl.style.visibility = 'hidden';
   put('pfBody', html);
+  if (window.V2 && window.V2.applyPageLayout) { try { window.V2.applyPageLayout('processes'); } catch (e) {} }
+  else if (window.V2 && window.V2.reapplyLayoutIfIdle) { try { window.V2.reapplyLayoutIfIdle('processes'); } catch (e) {} }
+  if (pfEl) pfEl.style.visibility = '';
   const key = `${mode}|${P.at}|${P.range}|${doc().t || 0}|${innerWidth}`;
-  if (mode !== 'net' && (force || $('pfBody').__h !== was || key !== P.drawn)) { P.drawn = key; charts(h, isMem); }
+  if (force || $('pfBody').__h !== was || key !== P.drawn) { P.drawn = key; charts(h, isMem); }
 }
 
-function systemOverview(d, h) {
+function netOverviewCard() {
+  const st = (L.D && L.D()) || {};
+  const dg = obj(st.diagnostics);
+  const devs = arr(st.devices);
+  const active = arr(dg.active);
+  const evs = arr(dg.events);
+  const warnDevs = devs.filter(x => x && x.diag && x.diag.status === 'warn');
+  const issueCnt = Math.max(active.length + warnDevs.reduce((n, x) => n + arr(x.diag && x.diag.issues).length, 0), Number(dg.affected_devices) || 0);
+  const netWarn = dg.status === 'warn' || issueCnt > 0;
+  const wanMs = dg.isp_ping_ms != null ? Math.round(dg.isp_ping_ms) : null;
+  const baseMs = dg.baseline_ping_ms != null ? Math.round(dg.baseline_ping_ms) : null;
+  const healthPct = netWarn ? Math.min(100, 45 + issueCnt * 18) : (wanMs != null ? Math.min(60, Math.max(12, Math.round(wanMs * 1.5))) : 15);
+  return card('pfkpi', `<div class="kph"><b>Network Diagnostics Overview</b><small>${netWarn ? `${issueCnt} issue${issueCnt === 1 ? '' : 's'} active` : 'Healthy'}</small></div>
+    <div class="kpv"><span class="xbig">${wanMs == null ? '—' : wanMs}</span>${wanMs == null ? '' : '<span class="u">ms</span>'}<span class="n">${baseMs != null ? `Baseline ~${baseMs} ms` : 'WAN ping'}</span></div>
+    <div class="pfbar"><i class="${netWarn ? 'warn' : ''}" style="width:${healthPct}%"></i></div>
+    <div class="pfkv2"><div><span>Active Alerts</span><b>${issueCnt} active</b></div><div><span>Logged Incidents</span><b>${evs.length} logged</b></div></div>`, 'diag_net_ov');
+}
+
+function capToolbar() {
+  const capBusy = !!P.capturing;
+  const capLabel = capBusy ? `Capturing (${P.capLeft || 30}s)...` : (P.capDone ? 'Download Diagnostics Again' : 'Capture Router Diagnostics (30s)');
+  return `<div class="pftoolbar pf-mxv-bar" data-wid="diag_cap_bar"><div class="pf-mxv-cap">
+    ${P.capNote ? `<span class="dim small">${esc(P.capNote)}</span>` : ''}
+    <label class="pf-mxv-redact" for="pfRedactChk"><input type="checkbox" id="pfRedactChk"${P.capRedact ? ' checked' : ''}><span>Redact personal/LAN identifiers</span></label>
+    <button type="button" class="btn2 ghost" id="pfCaptureBtn" ${capBusy ? 'disabled' : ''}>${esc(capLabel)}</button>
+  </div></div>`;
+}
+
+function cpuMemOverview(d, h) {
   const rs = rState(), ld = arr(d.load), cores = +d.cores || arr(d.cpu_cores).length || 4;
   const cpuNow = num(d.cpu_pct) ? Math.round(d.cpu_pct) : (num(rs.cpu_pct) ? Math.round(rs.cpu_pct) : null);
   const peak = h.cpu.length ? Math.max(...h.cpu) : null;
@@ -220,30 +262,15 @@ function systemOverview(d, h) {
   const c1 = card('pfkpi', `<div class="kph"><b>Processor Overview</b><small>${plural(cores, 'core')}${num(peak) ? ` · peak ${pct(peak)}` : ''}</small></div>
     <div class="kpv"><span class="xbig">${cpuNow == null ? '—' : cpuNow}</span>${cpuNow == null ? '' : '<span class="u">%</span>'}<span class="n">Uptime ${dur(up)}</span></div>
     <div class="pfbar"><i class="${cpuNow >= 90 ? 'crit' : cpuNow >= 75 ? 'warn' : ''}" style="width:${Math.min(100, cpuNow || 0)}%"></i></div>
-    <div class="pfkv2"><div><span>1m / 5m / 15m Load</span><b>${ld.length ? ld.map(x => (+x).toFixed(2)).join(' / ') : (num(rs.load1) ? rs.load1.toFixed(2) : '—')}</b></div><div><span>Temperature</span><b>${tempC != null ? `${Math.round(tempC)} °C` : 'No hardware sensor'}</b></div></div>`);
+    <div class="pfkv2"><div><span>1m / 5m / 15m Load</span><b>${ld.length ? ld.map(x => (+x).toFixed(2)).join(' / ') : (num(rs.load1) ? rs.load1.toFixed(2) : '—')}</b></div><div><span>Cores</span><b>${plural(cores, 'core')}</b></div></div>`, 'proc_cpu_ov');
 
   const c2 = card('pfkpi', `<div class="kph"><b>Memory Overview</b><small>${total ? `${Math.round(usedPct)}% used` : '—'}</small></div>
     <div class="kpv"><span class="xbig">${total ? mbn(used) : '—'}</span>${total ? `<span class="u">${mbu(used)}</span><span class="n">of ${mb(total)}</span>` : ''}</div>
     <div class="pfbar mem"><i class="${usedPct >= 90 ? 'crit' : usedPct >= 75 ? 'warn' : ''}" style="width:${Math.min(100, usedPct)}%"></i></div>
-    <div class="pfkv2"><div><span>Available (Free + Recl)</span><b>${total ? `${mb(avail)} (${mb(free)} + ${mb(recl)})` : '—'}</b></div><div><span>Slab · Swap</span><b>${m.slab ? mb(m.slab) : '—'} · ${swapTot ? `${mb(swapUsed)}/${mb(swapTot)}` : 'None'}</b></div></div>`);
+    <div class="pfkv2"><div><span>Available (MemAvailable)</span><b>${total ? mb(avail) : '—'}</b></div><div><span>Slab · Swap</span><b>${m.slab ? mb(m.slab) : '—'} · ${swapTot ? `${mb(swapUsed)}/${mb(swapTot)}` : 'None'}</b></div></div>
+    <div class="dim small" style="margin-top:4px;">Free ${total ? mb(free) : '—'} · Cache/Recl ${total ? mb(recl) : '—'}</div>`, 'proc_mem_ov');
 
-  const st = (L.D && L.D()) || {};
-  const dg = obj(st.diagnostics);
-  const devs = arr(st.devices);
-  const active = arr(dg.active);
-  const evs = arr(dg.events);
-  const warnDevs = devs.filter(x => x && x.diag && x.diag.status === 'warn');
-  const issueCnt = Math.max(active.length + warnDevs.reduce((n, x) => n + arr(x.diag && x.diag.issues).length, 0), Number(dg.affected_devices) || 0);
-  const netWarn = dg.status === 'warn' || issueCnt > 0;
-  const wanMs = dg.isp_ping_ms != null ? Math.round(dg.isp_ping_ms) : null;
-  const baseMs = dg.baseline_ping_ms != null ? Math.round(dg.baseline_ping_ms) : null;
-  const healthPct = netWarn ? Math.min(100, 45 + issueCnt * 18) : (wanMs != null ? Math.min(60, Math.max(12, Math.round(wanMs * 1.5))) : 15);
-  const c3 = card('pfkpi', `<div class="kph"><b>Network Diagnostics Overview</b><small>${netWarn ? `${issueCnt} issue${issueCnt === 1 ? '' : 's'} active` : 'Healthy'}</small></div>
-    <div class="kpv"><span class="xbig">${wanMs == null ? '—' : wanMs}</span>${wanMs == null ? '' : '<span class="u">ms</span>'}<span class="n">${baseMs != null ? `Baseline ~${baseMs} ms` : 'WAN ping'}</span></div>
-    <div class="pfbar"><i class="${netWarn ? 'warn' : ''}" style="width:${healthPct}%"></i></div>
-    <div class="pfkv2"><div><span>Active Alerts</span><b>${issueCnt} active</b></div><div><span>Logged Incidents</span><b>${evs.length} logged</b></div></div>`);
-
-  return `<div class="pfoverview pfoverview-3">${c1}${c2}${c3}</div>`;
+  return `<div class="pfoverview" style="grid-template-columns:repeat(2,minmax(0,1fr));">${c1}${c2}</div>`;
 }
 
 function toolbar(mode) {
@@ -278,7 +305,7 @@ function notice(d) {
   const m = obj(d.mem); if (!num(m.total) || !num(m.avail)) return '';
   if (m.avail > Math.max(32 * 1048576, m.total * 0.08)) return '';
   const big = arr(d.groups).filter(g => num(g.mem_bytes)).sort((a, b) => b.mem_bytes - a.mem_bytes)[0];
-  return `<div class="inset xr act pfwarn" role="status">${SI.slow}<div><b><span class="sr">Problem: </span>Memory is nearly full: ${mb(m.avail)} left</b><small>The ${L.box()} may stop a program to free memory, which can drop Wi-Fi or the internet for a moment.${big ? ` ${esc(name(big.id))} uses the most, ${mb(big.mem_bytes)}.` : ''}</small></div>
+  return `<div class="inset xr act pfwarn" data-pf-banner="1" role="status">${SI.slow}<div><b><span class="sr">Problem: </span>Memory is nearly full: ${mb(m.avail)} left</b><small>The ${L.box()} may stop a program to free memory, which can drop Wi-Fi or the internet for a moment.${big ? ` ${esc(name(big.id))} uses the most, ${mb(big.mem_bytes)}.` : ''}</small></div>
     <button class="btn2 ghost" data-pfs="mem" data-pfgo>See what uses it</button></div>`;
 }
 
@@ -291,7 +318,7 @@ function cpuKpis(d) {
   const up = num(d.uptime_s) ? d.uptime_s : rState().uptime_s;
 
   const k1 = card('pfkpi', `<div class="kph"><b>Per-Core Load</b><small>Core 0–${coreList.length - 1}</small></div>
-    <div class="pfcores">${coreList.slice(0, 4).map((v, i) => `<div class="pfcore"><span>Core ${i}</span><i class="tr"><b style="width:${num(v) ? Math.min(100, Math.max(v > 0 ? 3 : 0, v)) : 0}%"></b></i><span>${num(v) ? pct(v) : '—'}</span></div>`).join('')}</div>`);
+    <div class="pfcores">${coreList.slice(0, 4).map((v, i) => `<div class="pfcore"><span>Core ${i}</span><i class="tr"><b style="width:${num(v) ? Math.min(100, Math.max(v > 0 ? 3 : 0, v)) : 0}%"></b></i><span>${num(v) ? pct(v) : '—'}</span></div>`).join('')}</div>`, 'proc_cores');
 
   const k2 = card('pfkpi', `<div class="kph"><b>CPU Time Split</b><small>User / Sys / IRQ</small></div>
     <div class="pfsplitbar" role="img" aria-label="CPU time split"><i style="flex:${Math.max(uPct, .5)};background:#3B82F6"></i><i style="flex:${Math.max(sPct, .5)};background:#F59E0B"></i><i style="flex:${Math.max(iPct, .5)};background:#EC4899"></i><i style="flex:${Math.max(idPct, 1)};background:var(--track)"></i></div>
@@ -300,12 +327,12 @@ function cpuKpis(d) {
       <span><i style="background:#F59E0B"></i>System<b>${num(sp.sys) ? pct(sPct) : '—'}</b></span>
       <span><i style="background:#EC4899"></i>SoftIRQ/Wi-Fi<b>${num(sp.irq) ? pct(iPct) : '—'}</b></span>
       <span><i style="background:var(--t3);opacity:.4"></i>Idle<b>${num(sp.idle) ? pct(idPct) : '—'}</b></span>
-    </div>`);
+    </div>`, 'proc_split');
 
   const tempC = num(d.temp_c) ? d.temp_c : (num(rState().temp_c) ? rState().temp_c : null);
   const k3 = card('pfkpi', `<div class="kph"><b>Interrupts &amp; Thermal</b><small>${tempC != null ? 'Hardware sensor' : 'No sensor'}</small></div>
-    <div class="kpv"><span class="xbig">${tempC != null ? Math.round(tempC) : (num(d.intr_s) ? d.intr_s.toLocaleString() : '—')}</span><span class="u">${tempC != null ? '°C' : (num(d.intr_s) ? '/sec' : '')}</span>${tempC != null && num(d.intr_s) ? `<span class="n">${d.intr_s.toLocaleString()} IRQ/s</span>` : ''}</div>
-    <div class="pfkv2"><div><span>Hardware + SoftIRQ</span><b>${num(d.intr_s) ? `${d.intr_s.toLocaleString()} /sec` : 'Sampling…'}</b></div><div><span>Router uptime</span><b>${dur(up)}</b></div></div>`);
+    <div class="kpv"><span class="xbig">${tempC != null ? Math.round(tempC) : (num(d.intr_s) ? d.intr_s.toLocaleString() : '—')}</span><span class="u">${tempC != null ? '°C' : (num(d.intr_s) ? '/sec' : '')}</span></div>
+    <div class="pfkv2"><div><span>Hardware + SoftIRQ</span><b>${tempC != null ? (num(d.intr_s) ? `${d.intr_s.toLocaleString()} /sec` : 'Sampling…') : (num(d.intr_s) ? 'Active' : '—')}</b></div><div><span>Thermal state</span><b>${tempC == null ? '—' : tempC >= 80 ? 'Hot' : tempC >= 65 ? 'Warm' : 'Nominal'}</b></div></div>`, 'proc_intr');
 
   return `<div class="pfkpis">${k1}${k2}${k3}</div>`;
 }
@@ -314,7 +341,7 @@ function cpuChartCard(d, h) {
   const ids = shown(h), oth = others(h).length || arr(d.groups).some(g => !SLOT[g.id]);
   const legend = ids.map(id => `<span>${sw(id)}${esc(name(id))}</span>`).join('') + (oth ? `<span>${sw('sys')}Other services</span>` : '');
   return card('pftop', `<div class="th"><h2>Processor history</h2><span class="note">share of all cores ${RANGE[P.range]}</span><div class="pflg">${legend}</div></div>
-    ${h.t.length >= 2 ? `<div class="pfplot" id="pfCpu"></div>` : `<div class="inset pfnone">${SI.off}<div>The chart fills in as the ${L.box()} keeps readings: the first points within ${P.range === 'h' ? 'two minutes' : 'ten minutes'}.</div></div>`}`);
+    ${h.t.length >= 2 ? `<div class="pfplot" id="pfCpu"></div>` : `<div class="inset pfnone">${SI.off}<div>The chart fills in as the ${L.box()} keeps readings: the first points within ${P.range === 'h' ? 'two minutes' : 'ten minutes'}.</div></div>`}`, 'proc_hist');
 }
 
 /* ---------- Memory KPI strip + chart ---------- */
@@ -330,25 +357,29 @@ function memKpis(d) {
   const ctPct = ctCount != null && ctMax ? Math.round(ctCount / ctMax * 100) : null;
 
   const st = obj(d.storage);
+  const v2s = (window.V2 && window.V2.storage) || null;
+  const v2Mounts = v2s && Array.isArray(v2s.mounts) ? v2s.mounts : [];
+  const v2Ov = v2s && ((v2s.partitions && v2s.partitions.overlay) || v2Mounts.find(x => x && (x.mount === '/overlay' || x.mount === '/rom/overlay')));
+  const v2Usb = v2s && ((v2s.partitions && v2s.partitions.lookout) || v2Mounts.find(x => x && (x.mount === '/srv/lookout' || x.mount === '/mnt/sda1')));
   let ov = st.overlay, usb = st.data;
   if (!ov && Array.isArray(rs.storage)) ov = rs.storage.find(s => s.tier === 'flash' || s.path === '/overlay');
   if (!usb && Array.isArray(rs.storage)) usb = rs.storage.find(s => s.tier === 'usb' || s.role === 'data');
-  const ovFree = ov ? (num(ov.free) ? ov.free : ov.free_bytes) : null;
-  const ovTot = ov ? (num(ov.total) ? ov.total : ov.total_bytes) : null;
-  const usbFree = usb ? (num(usb.free) ? usb.free : usb.free_bytes) : null;
+  const ovFree = ov ? (num(ov.free) ? ov.free : ov.free_bytes) : (v2Ov && v2Ov.avail_kb != null ? Number(v2Ov.avail_kb) * 1024 : null);
+  const ovTot = ov ? (num(ov.total) ? ov.total : ov.total_bytes) : (v2Ov && v2Ov.total_kb != null ? Number(v2Ov.total_kb) * 1024 : null);
+  const usbFree = usb ? (num(usb.free) ? usb.free : usb.free_bytes) : (v2Usb && v2Usb.avail_kb != null ? Number(v2Usb.avail_kb) * 1024 : null);
   const swapTot = num(m.swap_total) ? m.swap_total : 0, swapUsed = Math.max(0, swapTot - (m.swap_free || 0));
 
   const k1 = card('pfkpi', `<div class="kph"><b>Available Memory</b><small>Free + Cache</small></div>
     <div class="kpv"><span class="xbig">${total ? mbn(avail) : '—'}</span>${total ? `<span class="u">${mbu(avail)}</span>` : ''}</div>
-    <div class="pfkv2"><div><span>Free pages</span><b>${mb(free)}</b></div><div><span>Reclaimable Cache / Buffers</span><b>${mb(reclCache)}</b></div></div>`);
+    <div class="pfkv2"><div><span>Free pages</span><b>${mb(free)}</b></div><div><span>Reclaimable Cache / Buffers</span><b>${mb(reclCache)}</b></div></div>`, 'proc_mem_avail');
 
   const k2 = card('pfkpi', `<div class="kph"><b>Kernel Slab &amp; Conntrack</b>${ctPct != null ? `<small>${ctPct}% table</small>` : ''}</div>
     <div class="kpv"><span class="xbig">${slab ? mbn(slab) : '—'}</span>${slab ? `<span class="u">${mbu(slab)} Slab</span>` : ''}</div>
-    <div class="pfkv2"><div><span>SRecl / SUnrecl</span><b>${slab ? `${mb(m.sreclaim || 0)} / ${mb(m.sunreclaim || 0)}` : '—'}</b></div><div><span>nf_conntrack</span><b>${ctCount != null ? `${ctCount.toLocaleString()} / ${ctMax ? ctMax.toLocaleString() : '—'}` : '—'}</b></div></div>`);
+    <div class="pfkv2"><div><span>SRecl / SUnrecl</span><b>${slab ? `${mb(m.sreclaim || 0)} / ${mb(m.sunreclaim || 0)}` : '—'}</b></div><div><span>nf_conntrack</span><b>${ctCount != null ? `${ctCount.toLocaleString()} / ${ctMax ? ctMax.toLocaleString() : '—'}` : '—'}</b></div></div>`, 'proc_slab');
 
   const k3 = card('pfkpi', `<div class="kph"><b>USB Storage &amp; /overlay</b><small>/srv/lookout</small></div>
     <div class="kpv"><span class="xbig">${ovFree != null ? mbn(ovFree) : '—'}</span>${ovFree != null ? `<span class="u">${mbu(ovFree)} flash free</span>` : ''}</div>
-    <div class="pfkv2"><div><span>USB / Swap</span><b>${usbFree != null ? mb(usbFree) + ' free' : '—'} · ${swapTot ? `${mb(swapUsed)}/${mb(swapTot)}` : 'No swap'}</b></div><div><span>/overlay total</span><b>${ovTot ? mb(ovTot) : '—'}</b></div></div>`);
+    <div class="pfkv2"><div><span>USB / Swap</span><b>${usbFree != null ? mb(usbFree) + ' free' : '—'} · ${swapTot ? `${mb(swapUsed)}/${mb(swapTot)}` : 'No swap'}</b></div><div><span>/overlay total</span><b>${ovTot ? mb(ovTot) : '—'}</b></div></div>`, 'proc_usb');
 
   return `<div class="pfkpis">${k1}${k2}${k3}</div>`;
 }
@@ -356,7 +387,7 @@ function memKpis(d) {
 function memChartCard(d, h) {
   const m = obj(d.mem), maxMem = h.mem.length ? Math.max(...h.mem) : null;
   return card('pftop', `<div class="th"><h2>Memory history</h2><span class="note">dashed line: all ${mb(m.total || 0)} · ${RANGE[P.range]}${maxMem != null ? ` · peak ${kb(maxMem)}` : ''}</span></div>
-    ${h.t.length >= 2 ? `<div class="pfplot" id="pfMem"></div>` : `<div class="inset pfnone">${SI.off}<div>The chart fills in as the ${L.box()} keeps readings: the first points within ${P.range === 'h' ? 'two minutes' : 'ten minutes'}.</div></div>`}`);
+    ${h.t.length >= 2 ? `<div class="pfplot" id="pfMem"></div>` : `<div class="inset pfnone">${SI.off}<div>The chart fills in as the ${L.box()} keeps readings: the first points within ${P.range === 'h' ? 'two minutes' : 'ten minutes'}.</div></div>`}`, 'proc_hist');
 }
 
 /* ---------- Exclusive Services Tables ---------- */
@@ -384,7 +415,7 @@ function servicesCpu(d, h) {
   };
   return card('pfsvc', `<div class="th"><h2>Services · Processor</h2><span class="note">live CPU, ${wLbl} average &amp; peak spike</span></div>
     <div class="pftab mode-cpu" id="pfSvc"><div class="pfh" aria-hidden="true"><span>Service / PID</span><span class="c2h">Live CPU %</span><span class="c3">${wLbl} Avg CPU %</span><span class="c4">Peak Spike %</span><span></span></div>
-    <ul aria-label="Services by processor">${rows.map(row).join('')}</ul></div>`);
+    <ul aria-label="Services by processor">${rows.map(row).join('')}</ul></div>`, 'proc_svcs');
 }
 
 function procsCpu(g) {
@@ -423,18 +454,18 @@ function servicesMem(d) {
       <div id="${pid}"${on ? '' : ' hidden'}>${on ? procsMem(g, total) : ''}</div></li>`;
   };
   return card('pfsvc', `<div class="th"><h2>Services · Memory</h2><span class="note">resident memory &amp; kernel/slab attribution</span></div>
-    <div class="pftab mode-mem" id="pfSvc"><div class="pfh" aria-hidden="true"><span>Service / PID</span><span class="c2h">RSS Memory</span><span class="c3">% of RAM</span><span class="c4">Attribution</span><span></span></div>
-    <ul aria-label="Services by memory">${rows.map(row).join('')}</ul></div>`);
+    <div class="pftab mode-mem v2-tbl-scroll" id="pfSvc"><div class="pfh" aria-hidden="true"><span>Service / PID</span><span class="c2h">RSS Memory</span><span class="c3">% of RAM</span><span class="c4">Attribution</span><span></span></div>
+    <ul aria-label="Services by memory">${rows.map(row).join('')}</ul></div>`, 'proc_svcs');
 }
 
 function procsMem(g, total) {
   const desc = `<p class="pfd">${esc(what(g.id))}.</p>`;
   if (g.id === 'net') return `<div class="pfp">${desc}<p>Packet routing runs inside kernel threads and slab buffers (counted under Core system &amp; Kernel Slab).</p></div>`;
   const l = arr(g.top);
-  return `<div class="pfp">${desc}${l.length ? `<table><thead><tr><th>PID</th><th>Program</th><th class="r">RSS Memory</th><th class="r">% RAM</th><th class="r">Attribution</th></tr></thead><tbody>
+  return `<div class="pfp">${desc}${l.length ? `<div class="v2-tbl-scroll"><table><thead><tr><th>PID</th><th>Program</th><th class="r">RSS Memory</th><th class="r">% RAM</th><th class="r">Attribution</th></tr></thead><tbody>
     ${l.map(p => { const r = num(p.rss_bytes) ? p.rss_bytes : p.mem_bytes;
       const isK = !num(r) || KTHREAD_RE.test(p.name || '');
-      return `<tr><td><code>${p.pid || '—'}</code></td><td><code>${esc(p.name)}</code></td><td class="r">${isK ? '<span class="dim">Kernel</span>' : mb(r)}</td><td class="r">${isK ? '—' : pct(r / total * 100)}</td><td class="r dim">${attrLabel(g, p)}</td></tr>`; }).join('')}</tbody></table>` : ''}
+      return `<tr><td><code>${p.pid || '—'}</code></td><td><code>${esc(p.name)}</code></td><td class="r">${isK ? '<span class="dim">Kernel</span>' : mb(r)}</td><td class="r">${isK ? '—' : pct(r / total * 100)}</td><td class="r dim">${attrLabel(g, p)}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
     ${+g.n > l.length ? `<p>${plural(+g.n, 'program')} in all; the largest ${l.length} are listed.</p>` : ''}</div>`;
 }
 
@@ -449,11 +480,11 @@ function memory(d) {
   return card('pfmem', `<div class="th"><h2>Where memory goes</h2></div>
     <div class="pfsplit" role="img" aria-label="${esc(used.map(p => `${p.l} ${mb(p.v)}`).join(', ') + `, available ${mb(avail)}`)}">${seg.join('')}</div>
     <div class="pfmr">${used.map(p => `<div><i class="psw" style="background:${p.c}" aria-hidden="true"></i><span>${p.l}<small>${p.s}</small></span><em>${mb(p.v)}</em></div>`).join('')}
-      <div><i class="psw av" aria-hidden="true"><i class="hat"></i><i class="fr"></i></i><span>Available<small>${mb(free)} free + ${mb(cache)} reclaimable cache/buffers</small></span><em>${mb(avail)}</em></div></div>`);
+      <div><i class="psw av" aria-hidden="true"><i class="hat"></i><i class="fr"></i></i><span>Available<small>${mb(free)} free + ${mb(cache)} reclaimable cache/buffers</small></span><em>${mb(avail)}</em></div></div>`, 'proc_mem_map');
 }
 
 function peaks(h, isMem) {
-  const n = h.t.length; if (n < 2) return card('pfpk', `<div class="th"><h2>Busiest moments</h2><span class="note">${RANGE[P.range]}</span></div><p class="note pfq">Waiting for enough history points.</p>`);
+  const n = h.t.length; if (n < 2) return card('pfpk', `<div class="th"><h2>Busiest moments</h2><span class="note">${RANGE[P.range]}</span></div><div class="v2-empty-mid"><p class="note pfq">Waiting for enough history points.</p></div>`, 'proc_peaks');
   if (isMem) {
     const mTot = obj(doc().mem).total / 1024 || 1;
     const sorted = h.mem.map((v, i) => i).sort((a, b) => h.mem[b] - h.mem[a]);
@@ -462,7 +493,7 @@ function peaks(h, isMem) {
     for (const i of sorted) { if (pick.every(j => Math.abs(j - i) > 3)) pick.push(i); if (pick.length === 3) break; }
     return card('pfpk', `<div class="th"><h2>Busiest moments</h2><span class="note">${RANGE[P.range]}</span></div>
       ${pick.length ? `<ul class="pfpl">${pick.map(i => `<li><button data-pfi="${i}" aria-label="${esc(`${clock(h.t[i])}: ${kb(h.mem[i])} used. Show in chart`)}"><span class="t">${clock(h.t[i])}</span><span class="w"><i class="psw" style="background:var(--pm1)" aria-hidden="true"></i><span>Peak RAM<small>${Math.round(h.mem[i] / mTot * 100)}% of total · median ${kb(med)}</small></span></span><em>${kb(h.mem[i])}</em>${CHEV}</button></li>`).join('')}</ul>`
-      : `<p class="note pfq">Memory stayed steady near ${kb(med)} ${RANGE[P.range]}.</p>`}`);
+      : `<div class="v2-empty-mid"><p class="note pfq">Memory stayed steady near ${kb(med)} ${RANGE[P.range]}.</p></div>`}`, 'proc_peaks');
   }
   const sorted = h.cpu.map((v, i) => i).sort((a, b) => h.cpu[b] - h.cpu[a]), med = h.cpu.slice().sort((a, b) => a - b)[Math.floor(n / 2)];
   const pick = [];
@@ -471,7 +502,7 @@ function peaks(h, isMem) {
   return card('pfpk', `<div class="th"><h2>Busiest moments</h2><span class="note">${RANGE[P.range]}</span></div>
     ${pick.length ? `<ul class="pfpl">${pick.map(i => { const id = topId(i);
       return `<li><button data-pfi="${i}" aria-label="${esc(`${clock(h.t[i])}: ${pct(h.cpu[i])} busy, ${name(id)} used ${pct(gv(h, id, i))}. Show in the chart`)}"><span class="t">${clock(h.t[i])}</span><span class="w">${sw(id)}<span>${esc(name(id))}<small>${pct(gv(h, id, i))} of the processor</small></span></span><em>${pct(h.cpu[i])}</em>${CHEV}</button></li>`; }).join('')}</ul>`
-    : `<p class="note pfq">No spikes: the processor stayed near ${pct(med)} ${RANGE[P.range]}.</p>`}`);
+    : `<div class="v2-empty-mid"><p class="note pfq">No spikes: the processor stayed near ${pct(med)} ${RANGE[P.range]}.</p></div>`}`, 'proc_peaks');
 }
 
 /* ---------- charts (drawn exclusively for active mode) ---------- */
@@ -509,9 +540,28 @@ function gaps(f, h) {
 }
 const outline = (f, h, run, y) => [f.x(h.t[run[0]]), ...run.map(i => f.x(h.t[i] + h.sec / 2)), f.x(h.t[run[run.length - 1]] + h.sec)]
   .map((x, j) => `${x.toFixed(1)},${y(Math.max(0, Math.min(run.length - 1, j - 1))).toFixed(1)}`);
+const outlinePts = (f, h, run, y) => [f.x(h.t[run[0]]), ...run.map(i => f.x(h.t[i] + h.sec / 2)), f.x(h.t[run[run.length - 1]] + h.sec)]
+  .map((x, j) => [x, y(Math.max(0, Math.min(run.length - 1, j - 1)))]);
+function revCurve(d) {
+  const m = /^M([-\d.]+)\s+([-\d.]+)([\s\S]*)$/.exec(d || '');
+  if (!m) return '';
+  let cur = [m[1], m[2]];
+  const segs = [], re = /([LC])([-\d.]+)\s+([-\d.]+)(?:,([-\d.]+)\s+([-\d.]+),([-\d.]+)\s+([-\d.]+))?/g;
+  let k;
+  while ((k = re.exec(m[3]))) {
+    if (k[1] === 'L') { segs.push({ t: 'L', to: cur }); cur = [k[2], k[3]]; }
+    else { segs.push({ t: 'C', c1: [k[4], k[5]], c2: [k[2], k[3]], to: cur }); cur = [k[6], k[7]]; }
+  }
+  let out = `L${cur[0]} ${cur[1]}`;
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const s = segs[i];
+    out += s.t === 'L' ? `L${s.to[0]} ${s.to[1]}` : `C${s.c1[0]} ${s.c1[1]},${s.c2[0]} ${s.c2[1]},${s.to[0]} ${s.to[1]}`;
+  }
+  return out;
+}
 
 function charts(h, isMem) {
-  const ce = $('pfCpu'), me = $('pfMem');
+  const ce = $('pfCpu'), me = $('pfMem'), lkc = window.LK_CHARTS;
   const small = innerWidth < 760;
   const span = P.range === 'h' ? 'the last hour' : 'the last 24 hours';
 
@@ -519,9 +569,10 @@ function charts(h, isMem) {
     const fc = frame(h, ce, small ? 165 : 205);
     const maxCpu = Math.max(...h.cpu, 1), ymax = maxCpu <= 20 ? 25 : maxCpu <= 45 ? 50 : 100;
     const yc = v => PAD.t + fc.ih - Math.min(v, ymax) / ymax * fc.ih;
+    const bounds = { minY: PAD.t, maxY: PAD.t + fc.ih };
     let s = '';
     for (let v = 0, step = ymax === 25 ? 5 : ymax === 50 ? 10 : 25; v <= ymax; v += step) {
-      s += `<line class="gl" x1="${PAD.l}" x2="${PAD.l + fc.iw}" y1="${yc(v)}" y2="${yc(v)}"/><text class="tk" x="${fc.w - 4}" y="${yc(v) + 4}" text-anchor="end">${v}%</text>`;
+      s += `<line class="gl"${v === 0 ? '' : ' stroke-dasharray="2 4" stroke-opacity="0.14"'} x1="${PAD.l}" x2="${PAD.l + fc.iw}" y1="${yc(v)}" y2="${yc(v)}"/><text class="tk" x="${fc.w - 4}" y="${yc(v) + 4}" text-anchor="end">${v}%</text>`;
     }
     s += shade(fc, h);
     const series = [...shown(h).map(id => ({ id, at: i => gv(h, id, i) })), { id: 'sys', at: i => otherAt(h, i) }];
@@ -531,12 +582,20 @@ function charts(h, isMem) {
         const lo = acc.slice(); run.forEach((i, k) => acc[k] += se.at(i));
         if (acc.every((v, k) => v === lo[k])) continue;
         const hi = acc.slice();
-        s += `<path class="band" fill="${col(se.id)}" d="M${outline(fc, h, run, k => yc(hi[k])).join('L')}L${outline(fc, h, run, k => yc(lo[k])).reverse().join('L')}Z"/>`;
+        if (lkc) {
+          const dHi = lkc.monotonePath(outlinePts(fc, h, run, k => yc(hi[k])), bounds);
+          const dLo = lkc.monotonePath(outlinePts(fc, h, run, k => yc(lo[k])), bounds);
+          s += `<path class="band" fill="${col(se.id)}" fill-opacity="0.88" d="${dHi}${revCurve(dLo)}Z"/>`;
+        } else {
+          s += `<path class="band" fill="${col(se.id)}" d="M${outline(fc, h, run, k => yc(hi[k])).join('L')}L${outline(fc, h, run, k => yc(lo[k])).reverse().join('L')}Z"/>`;
+        }
       }
     }
     if (h.cpu.length) {
       const pi = h.cpu.indexOf(Math.max(...h.cpu)), px = fc.x(h.t[pi] + h.sec / 2), py = yc(h.cpu[pi]);
       s += `<circle class="pk" cx="${px}" cy="${py}" r="3.5"/><text class="pkl" x="${Math.min(PAD.l + fc.iw - 22, Math.max(PAD.l + 22, px))}" y="${Math.max(12, py - 7)}" text-anchor="middle">${pct(h.cpu[pi])}</text>`;
+      const li = h.cpu.length - 1;
+      if (lkc && li !== pi) s += lkc.liveDot(fc.x(h.t[li] + h.sec / 2), yc(h.cpu[li]), 'var(--v2-accent,#3b82f6)', 3.2);
     }
     ce.innerHTML = `<svg viewBox="0 0 ${fc.w} ${fc.ht}" width="${fc.w}" height="${fc.ht}" role="img" aria-label="Processor use by service over ${span}, peak ${pct(maxCpu)}.">${s}${gaps(fc, h)}${xticks(fc)}<line class="xh" y1="${PAD.t}" y2="${PAD.t + fc.ih}" visibility="hidden"/></svg><div class="pftip" hidden></div>`;
     bindChart(ce, fc, h);
@@ -546,18 +605,27 @@ function charts(h, isMem) {
     const fm = frame(h, me, small ? 165 : 205);
     const maxMem = h.mem.length ? Math.max(...h.mem) : 0;
     const total = obj(doc().mem).total / 1024 || Math.max(maxMem * 1.2, 1), ym = v => PAD.t + fm.ih - v / total * fm.ih;
-    let m = '';
+    const bounds = { minY: PAD.t, maxY: PAD.t + fm.ih };
+    const memCol = 'var(--v2-accent,#3b82f6)';
+    let m = lkc ? `<defs>${lkc.gradDef('pfMemG', memCol, 0.28, 0)}</defs>` : '';
     const mt = total >= 4e5 ? 2e5 : total >= 2e5 ? 1e5 : 5e4, last = Math.floor((total - 1) / mt) * mt;
-    for (let v = 0; v < total; v += mt) m += `<line class="gl" x1="${PAD.l}" x2="${PAD.l + fm.iw}" y1="${ym(v)}" y2="${ym(v)}"/><text class="tk" x="${fm.w - 4}" y="${ym(v) + 4}" text-anchor="end">${Math.round(v / 1000)}${v === last && v ? ' MB' : ''}</text>`;
+    for (let v = 0; v < total; v += mt) m += `<line class="gl"${v === 0 ? '' : ' stroke-dasharray="2 4" stroke-opacity="0.14"'} x1="${PAD.l}" x2="${PAD.l + fm.iw}" y1="${ym(v)}" y2="${ym(v)}"/><text class="tk" x="${fm.w - 4}" y="${ym(v) + 4}" text-anchor="end">${Math.round(v / 1000)}${v === last && v ? ' MB' : ''}</text>`;
     m += `<line class="cap" x1="${PAD.l}" x2="${PAD.l + fm.iw}" y1="${ym(total)}" y2="${ym(total)}"/>`;
     m += shade(fm, h);
     for (const run of runs(h)) {
-      const pts = outline(fm, h, run, k => ym(h.mem[run[k]]));
-      m += `<path class="mf" d="M${pts.join('L')}L${fm.x(h.t[run[run.length - 1]] + h.sec)},${ym(0)}L${fm.x(h.t[run[0]])},${ym(0)}Z"/><path class="ml" d="M${pts.join('L')}"/>`;
+      if (lkc) {
+        const pts = outlinePts(fm, h, run, k => ym(h.mem[run[k]]));
+        m += `<path class="mf" style="fill:url(#pfMemG)" d="${lkc.areaPath(pts, ym(0), bounds)}"/><path class="ml" style="stroke:${memCol};stroke-width:2;stroke-linecap:round;stroke-linejoin:round" d="${lkc.monotonePath(pts, bounds)}"/>`;
+      } else {
+        const pts = outline(fm, h, run, k => ym(h.mem[run[k]]));
+        m += `<path class="mf" d="M${pts.join('L')}L${fm.x(h.t[run[run.length - 1]] + h.sec)},${ym(0)}L${fm.x(h.t[run[0]])},${ym(0)}Z"/><path class="ml" d="M${pts.join('L')}"/>`;
+      }
     }
     if (h.mem.length) {
       const pi = h.mem.indexOf(maxMem), px = fm.x(h.t[pi] + h.sec / 2), py = ym(h.mem[pi]);
       m += `<circle class="pk" cx="${px}" cy="${py}" r="3.5"/><text class="pkl" x="${Math.min(PAD.l + fm.iw - 28, Math.max(PAD.l + 28, px))}" y="${Math.max(12, py - 7)}" text-anchor="middle">${kb(h.mem[pi])}</text>`;
+      const li = h.mem.length - 1;
+      if (lkc && li !== pi) m += lkc.liveDot(fm.x(h.t[li] + h.sec / 2), ym(h.mem[li]), memCol, 3.2);
     }
     me.innerHTML = `<svg viewBox="0 0 ${fm.w} ${fm.ht}" width="${fm.w}" height="${fm.ht}" role="img" aria-label="Memory used over ${span}, in MB">${m}${gaps(fm, h)}${xticks(fm)}<line class="xh" y1="${PAD.t}" y2="${PAD.t + fm.ih}" visibility="hidden"/></svg><div class="pftip" hidden></div>`;
     bindChart(me, fm, h);
@@ -1103,7 +1171,8 @@ function downloadDiagFile(text, filename) {
 const sb = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 function draw() { if (Date.now() - P.at >= 10000) poll(); paint(); }
 document.addEventListener('click', e => {
-  const t = e.target; if (!t.closest || !t.closest('#v-perf')) return;
+  const t = e.target; if (!t.closest || (!t.closest('#v-perf') && !t.closest('#v2ToolsBody'))) return;
+  if (t.closest('#pfRetryBtn')) { P.err = ''; poll(true); return paint(true); }
   const r = t.closest('[data-pfr]'); if (r) { P.range = r.dataset.pfr; P.hi = null; P.drawn = null; return paint(true); }
   const capBtn = t.closest('#pfCaptureBtn');
   if (capBtn) {
@@ -1172,9 +1241,9 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t && t.id === 'pfRedactChk') { P.capRedact = !!t.checked; saveCapRedact(P.capRedact); return; }
-  if (t && t.id === 'pfRangeSel') { P.range = t.value; P.hi = null; P.drawn = null; t.blur(); paint(true); }
+  if (t && t.id === 'pfRangeSel') { P.range = t.value; P.hi = null; P.drawn = null; t.blur(); paint(true); if (window.V2 && window.V2.applyPageLayout) { try { window.V2.applyPageLayout('processes'); } catch (e) {} } }
 });
-addEventListener('resize', () => { if (P.data && document.querySelector('#v-perf.on')) { $('pfBody').__h = null; P.drawn = null; paint(true); } });
+addEventListener('resize', () => { if (P.data && (document.querySelector('#v-perf.on') || document.querySelector('#v2ToolsBody #pfBody'))) { const el = $('pfBody'); if (el) { el.__h = null; P.drawn = null; paint(true); } } });
 function clear() {
   if (P.busy || P.data || P.at) {
     P.epoch++;
@@ -1183,5 +1252,26 @@ function clear() {
     put('pfBody', '');
   }
 }
-window.LK_PERF = { draw, clear, data: () => P.data };
+function ensureContainer(target) {
+  let pf = $('pfBody');
+  if (!pf) {
+    pf = document.createElement('div');
+    pf.id = 'pfBody';
+    if (target) target.appendChild(pf);
+    else {
+      const host = document.querySelector('#v-perf .fw') || document.body;
+      host.appendChild(pf);
+    }
+  } else if (target && pf.parentElement !== target) {
+    target.appendChild(pf);
+  }
+  return pf;
+}
+function setMode(m) {
+  P.sort = m === 'mem' ? 'mem' : (m === 'net' ? 'net' : 'cpu');
+  P.open = null; P.hi = null; P.drawn = null;
+  if (P.data) paint(true);
+  if (!P.data || Date.now() - P.at >= 5000) poll(true);
+}
+window.LK_PERF = { draw, clear, setMode, poll: () => poll(true), ensureContainer, paint: () => paint(true), data: () => P.data };
 })();

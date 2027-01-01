@@ -98,8 +98,24 @@ function pick() {
 
 /* ---------- globe ---------- */
 let R, cx, cy, dpr, Wd, Ht, PINS = [], ARCS = [], pinEls = [], raf = 0;
-function size() { const box = $('mGlobe'); dpr = devicePixelRatio || 1; Wd = box.clientWidth; Ht = box.clientHeight;
-  const cv = $('mCv'); cv.width = Wd * dpr; cv.height = Ht * dpr; R = Math.max(60, Math.min(Wd / 2 - 24, Ht / 2 - 52)); cx = Wd / 2; cy = Ht / 2 + 14; }
+function size() {
+  const box = $('mGlobe'); if (!box) return;
+  dpr = devicePixelRatio || 1;
+  Wd = Math.max(120, box.clientWidth || 0);
+  const isMob = typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches;
+  const presetH = box.classList.contains('h-short') ? 320 : box.classList.contains('h-tall') ? 620 : box.classList.contains('h-med') ? 460 : 460;
+  const wantH = isMob ? Math.min(presetH, 340) : presetH;
+  Ht = Math.max(240, wantH);
+  const cv = $('mCv'); if (!cv) return;
+  cv.style.width = Wd + 'px';
+  cv.style.height = Ht + 'px';
+  cv.width = Math.round(Wd * dpr);
+  cv.height = Math.round(Ht * dpr);
+  const side = Math.min(Wd, Ht);
+  R = Math.max(54, side / 2 - 26);
+  cx = Wd / 2;
+  cy = Ht / 2 + 4;
+}
 function proj(lon, lat, h = 1) { const G = M.G, l = lon * rad - G.lam * rad, p = lat * rad, f0 = G.phi * rad, cp = Math.cos(p), sp = Math.sin(p);
   const X = cp * Math.sin(l), Y = Math.cos(f0) * sp - Math.sin(f0) * cp * Math.cos(l), Z = Math.sin(f0) * sp + Math.cos(f0) * cp * Math.cos(l);
   return [cx + R * h * X, cy - R * h * Y, Z]; }
@@ -110,22 +126,38 @@ function slerp(a, b, t) { const v = q => [Math.cos(q[1] * rad) * Math.cos(q[0] *
 function drawGlobe() {
   const cv = $('mCv'); if (!cv || !R) return;
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, Wd, Ht);
+  const accentCol = css('--v2-accent') || css('--accent') || css('--pin');
+  const accent2Col = css('--v2-accent-2') || accentCol;
   const g = c.createRadialGradient(cx - R * .35, cy - R * .4, R * .1, cx, cy, R); g.addColorStop(0, css('--sea-2')); g.addColorStop(1, css('--sea'));
   c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fillStyle = g; c.fill(); c.strokeStyle = css('--hair'); c.lineWidth = 1; c.stroke();
+  // Clip land dots, arcs, and pins strictly to the visible orthographic front hemisphere
+  c.save();
+  c.beginPath(); c.arc(cx, cy, Math.max(1, R - 0.5), 0, Math.PI * 2); c.clip();
   c.fillStyle = css('--land'); const l0 = M.G.lam * rad, f0 = M.G.phi * rad, sf = Math.sin(f0), cf = Math.cos(f0), ds = R * W.step * rad * .28;
   for (const [lon, sp, cp] of LAND) { const l = lon - l0, cl = Math.cos(l), Z = sf * sp + cf * cp * cl; if (Z <= 0) continue;
     const X = cp * Math.sin(l), Y = cf * sp - sf * cp * cl; c.globalAlpha = .25 + .75 * Z; c.beginPath(); c.arc(cx + R * X, cy - R * Y, ds * (.55 + .45 * Z), 0, 7); c.fill(); }
-  c.globalAlpha = 1; c.strokeStyle = css('--pin'); c.lineCap = 'round';
+  c.globalAlpha = 1; c.strokeStyle = accentCol; c.lineCap = 'round';
   const home = cen(HOME());
   const homeUp = proj(home[0], home[1])[2] > .08;
-  if (homeUp) ARCS.forEach(([to, p]) => { const N = 64; if (proj(to[0], to[1])[2] <= .08) return; c.lineWidth = 1.2 + Math.min(4, p / 10); c.globalAlpha = .35 + Math.min(.6, p / 25); c.beginPath(); let pen = false;
+  if (homeUp) ARCS.forEach(([to, p], idx) => { const N = 64; if (proj(to[0], to[1])[2] <= .08) return; c.strokeStyle = idx % 2 === 1 ? accent2Col : accentCol; c.lineWidth = 1.4 + Math.min(4, p / 10); c.globalAlpha = .42 + Math.min(.55, p / 25); c.beginPath(); let pen = false;
     for (let i = 0; i <= N; i++) { const t = i / N, [lo, la, d] = slerp(home, to, t), h = 1 + Math.sin(Math.PI * t) * Math.min(.1, d * .08), [x, y] = proj(lo, la, h);
       if (proj(lo, la)[2] > .02) { pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true; } else pen = false; }
     c.stroke(); });
+  // Highlight active pins inside the visible front hemisphere only
   c.globalAlpha = 1;
+  PINS.forEach(p => {
+    const [x, y, Z] = proj(p.ll[0], p.ll[1]);
+    if (Z <= .08 || Math.hypot(x - cx, y - cy) > R - 1) return;
+    c.beginPath(); c.arc(x, y, p.home ? 5.5 : 3.5, 0, 7);
+    c.fillStyle = p.home ? '#10b981' : accentCol; c.fill();
+  });
+  c.restore();
+  c.globalAlpha = 1;
+  // Align DOM pin overlay directly to #mCv offset so pins never drift outside the globe!
+  const cvOffX = cv.offsetLeft || 0, cvOffY = cv.offsetTop || 0;
   const hidden = [], boxes = [];
   PINS.forEach((p, i) => { const [x, y, Z] = proj(p.ll[0], p.ll[1]), el = pinEls[i]; if (!el) return;
-    const vis = Z > .08;
+    const vis = Z > .08 && Math.hypot(x - cx, y - cy) <= R - 1;
     el.classList.toggle('hid', !vis);
     if (vis) { if (!el.classList.contains('nolab')) p.lw = el.offsetWidth; const w = p.lw || el.offsetWidth; let left = x > cx + R * .45 && !!p.lab;
       if (left && x - w < 8) left = false; else if (!left && x + w > Wd - 8) left = true; el.classList.toggle('left', left);
@@ -134,7 +166,7 @@ function drawGlobe() {
       const hit = p.lab && !p.home && boxes.some(b => bx < b[0] + b[2] && bx + w > b[0] && by < b[1] + b[3] && by + bh > b[1]);
       el.classList.toggle('nolab', !!hit); if (p.lab && !hit) boxes.push([bx, by, w, bh]);
       if (hit) { el.classList.remove('left'); bx = x; }
-      el.style.transform = `translate(${bx}px, ${by}px)`; }
+      el.style.transform = `translate(${cvOffX + bx}px, ${cvOffY + by}px)`; }
     else if (p.lab && !p.home) hidden.push(i); });
   $('mBehind').innerHTML = hidden.length ? `<span>Behind the globe</span>` + hidden.map(i => `<button class="xpill sm" data-turn="${i}">${PINS[i].lab}</button>`).join('') : '';
 }
@@ -214,16 +246,22 @@ function paint(force) {
   const oMax = Math.max(own.length ? own[0][1] : 0, else_);
   const cMax = ctry.length ? ctry[0][1] : 1;
   const appsOf = cc => Object.entries(obj(P.ca[cc])).filter(([a]) => a[0] !== '~').sort((a, b) => b[1] - a[1]).slice(0, 3).map(([a]) => L.appTile(a, 11, 'mini')).join('');
+  const homePct = Math.max(0, Math.min(100, (pcs[0] || 0) + (pcs[1] || 0)));
+  const abroadPct = Math.max(0, Math.min(100, pcs[2] || 0));
+  const unPct = Math.max(0, pcs[3] || 0);
+  const top3Mini = ctry.slice(0, 3).map(([cc, v]) => `<div class="v2-map-mini-row"><span>${flag(cc)} ${esc(cname(cc))}</span><div class="v2-map-mini-bar"><i class="${cc === HOME() ? 'bar-home' : 'bar-abroad'}" style="width:${Math.max(4, Math.round(v / cMax * 100))}%"></i></div><b>${pf(pct(v, T))}</b></div>`).join('');
   body.innerHTML = `
   <div class="card2 a-hero"><div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME()}</div></div>
-    <div class="facts end" tabindex="0" data-tip="${esc(METHOD)}"><div><span>Countries reached</span><b>${nC}</b></div><div><span>Period</span><b>${esc(WL[M.when])}</b></div>${M.dev ? `<div><span>Device</span><b>${esc(devName(M.dev))}</b></div>` : ''}</div>
+    <div class="v2-map-stack" aria-label="Home vs Abroad split"><i class="seg-home" style="width:${homePct}%"></i><i class="seg-abroad" style="width:${abroadPct}%"></i>${unPct > 0 ? `<i class="seg-un" style="width:${unPct}%"></i>` : ''}</div>
+    <div class="v2-map-mini-legend"><span><b class="dot-home"></b>Home ${homePct}%</span><span><b class="dot-abroad"></b>Abroad ${abroadPct}%</span>${unPct > 0 ? `<span><b class="dot-un"></b>Other ${unPct}%</span>` : ''}</div>
+    <div class="facts" tabindex="0" data-tip="${esc(METHOD)}"><div><span>Countries reached</span><b>${nC}</b></div><div><span>Period</span><b>${esc(WL[M.when])}</b></div>${M.dev ? `<div><span>Device</span><b>${esc(devName(M.dev))}</b></div>` : ''}</div>
+    ${top3Mini ? `<div class="v2-map-mini-list">${top3Mini}</div>` : ''}
     ${HOW(P.sr)}${history ? `<div class="note" role="status">${history}</div>` : ''}</div>
   <div class="card2 a-globe globe" id="mGlobe">
     <canvas id="mCv" role="img" aria-label="Globe showing which countries this home's data goes to. Drag to turn it."></canvas>
-    <div class="th"><h2>Where it goes</h2><span class="note">arcs from home, thicker for more data</span></div><div class="behind" id="mBehind"></div>
+    <div class="th"><h2>Where it goes</h2><span class="note">arcs from home, thicker for more data</span></div>
     <div class="gpins" id="mPins">${PINS.map((p, i) => `<div class="gp hid ${p.home ? 'home' : p.lab ? '' : 'sm2'}" tabindex="0" data-tip="${esc(p.tip)}"><span class="gdot"></span>${p.lab ? `<span class="lab">${p.lab}</span>` : ''}</div>`).join('')}</div>
-    <div class="ghint note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5"/></svg>Drag to turn</div>
-    <div class="credit"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (CC BY 4.0)<br>Natural Earth · iptoasn.com · OurAirports</div>
+    <div class="v2-globe-foot"><div class="v2-globe-foot-top"><div class="behind" id="mBehind"></div><div class="ghint note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5"/></svg>Drag to turn</div></div><div class="credit"><a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a> (CC BY 4.0) · Natural Earth · iptoasn · OurAirports</div></div>
   </div>
   <div class="card2 a-who">
     <div class="th"><h2>Who carries it</h2><span class="note">share of data</span></div>
@@ -231,19 +269,23 @@ function paint(force) {
   </div>
   <div class="g2">
     <div class="card2 a-ctry"><div class="th"><h2>Countries</h2><span class="note">tap one to turn the globe</span></div>
-      <div class="xrows tap" id="mCtry">${ctry.slice(0, unT ? 9 : 10).map(([cc, v]) => `<div data-cc="${esc(cc)}"><button class="nm"><span class="flag">${flag(cc)}</span><span>${esc(cname(cc))}</span><span class="icons">${M.dev ? '' : appsOf(cc)}</span></button><div class="bar" data-tip="${esc(`<b>${esc(cname(cc))}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / cMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}${unT ? `<div class="un"><span class="nm"><span class="flag">🌐</span><span>Couldn't place</span></span><div class="bar" data-tip="${esc(UNTIP(unA, unN, unM, T))}"><b style="width:${unT / cMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(unT, T))}</span></div>` : ''}</div></div>
-    <div class="card2 a-own"><div class="th"><h2>Who runs the servers</h2><span class="note">share of data</span></div>
-      <div class="xrows">${own.map(([k, v]) => `<div><span class="nm"><span class="icons">${L.appTile(k, 11, 'mini')}</span><span>${esc(k)}</span></span><div class="bar" data-tip="${esc(`<b>${esc(k)}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / oMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}
-        ${else_ > 0 ? `<div><span class="nm"><span>Everyone else</span></span><div class="bar"><b style="width:${else_ / oMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(else_, T))}</span></div>` : ''}</div></div>
+      <div class="xrows tap" id="mCtry">${ctry.slice(0, unT ? 9 : 10).map(([cc, v]) => `<div data-cc="${esc(cc)}"><button class="nm"><span class="flag">${flag(cc)}</span><span>${esc(cname(cc))}</span><span class="icons">${M.dev ? '' : appsOf(cc)}</span></button><div class="bar" data-tip="${esc(`<b>${esc(cname(cc))}</b> · ${pf(pct(v, T))}`)}"><b class="${cc === HOME() ? 'bar-home' : 'bar-abroad'}" style="width:${v / cMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}${unT ? `<div class="un"><span class="nm"><span class="flag">🌐</span><span>Couldn't place</span></span><div class="bar" data-tip="${esc(UNTIP(unA, unN, unM, T))}"><b style="width:${unT / cMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(unT, T))}</span></div>` : ''}</div></div>
+    ${renderOperatorsCardHtml(own, else_, oMax, T)}
   </div>
   ${TOP(obj(M.data.now).top)}`;
   pinEls = [...$('mPins').children];
+  if (window.V2 && window.V2.reapplyLayoutIfIdle) { try { window.V2.reapplyLayoutIfIdle('map'); } catch (e) {} }
   size(); drawGlobe(); bindGlobe();
+  if (typeof ResizeObserver !== 'undefined' && $('mGlobe') && !$('mGlobe')._ro) {
+    const ro = new ResizeObserver(() => { fit(); });
+    ro.observe($('mGlobe'));
+    $('mGlobe')._ro = ro;
+  }
 }
 const UNTIP = (a, n, m, T) => `<b>Couldn't place</b> · ${pf(pct(a + n + m, T))}` + (a ? `<br>Abroad, country unknown: ${pf(pct(a, T))}` : '') + (n ? `<br>Nearby, not confirmed: ${pf(pct(n, T))}` : '') + (m ? `<br>Still measuring: ${pf(pct(m, T))}` : '');
 function HOW(sr) {
   sr = obj(sr); const t = sum(sr); if (!t) return '';
-  const g = [['by response time', (sr.lat || 0)], ['reported by the server', (sr.hdr || 0) + (sr.rdns || 0)], ['by registration, consistent with timing', sr.regl || 0], ['by registration only', sr.reg || 0], ['not placed yet', (sr.wait || 0) + (sr.none || 0)]]
+  const g = [['by response time', (sr.lat || 0)], ['reported by the server', (sr.hdr || 0) + (sr.rdns || 0)], ['by registration (timing matches)', sr.regl || 0], ['by registration only', sr.reg || 0], ['not placed yet', (sr.wait || 0) + (sr.none || 0)]]
     .filter(x => x[1] / t >= .005).sort((a, b) => b[1] - a[1]);
   return `<div class="note how">Placed ${g.map(x => `${pf(pct(x[1], t))} ${x[0]}`).join(', ')}</div>`;
 }
@@ -260,11 +302,15 @@ const X_GEO_HINT = 'The map counts data while devices are online, from the next 
 let bound = null;
 function bindGlobe() {
   const cv = $('mCv'), box = $('mGlobe'); if (!cv || bound === cv) return; bound = cv;
+  const blocked = e => document.body.classList.contains('v2-editing') || (e.target && e.target.closest && !!e.target.closest('.v2-edit-bar, .v2-resize-handle, .v2-resize-grip, .v2-drag-handle, .v2-drag-hdl, button, select, input'));
   let drag = null;
-  cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY, M.G.lam, M.G.phi]; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
-  cv.addEventListener('pointermove', e => { if (!drag) return; const k = 180 / (Math.PI * R); M.G.lam = drag[2] - (e.clientX - drag[0]) * k; M.G.phi = Math.max(-60, Math.min(70, drag[3] + (e.clientY - drag[1]) * k)); redraw(); });
+  cv.addEventListener('pointerdown', e => { if (blocked(e)) return; drag = [e.clientX, e.clientY, M.G.lam, M.G.phi]; try { cv.setPointerCapture(e.pointerId); } catch (_) {} cv.classList.add('drag'); });
+  cv.addEventListener('mousedown', e => { if (blocked(e)) e.stopPropagation(); });
+  cv.addEventListener('touchstart', e => { if (blocked(e)) return; }, { passive: true });
+  cv.addEventListener('wheel', e => { if (blocked(e)) return; }, { passive: true });
+  cv.addEventListener('pointermove', e => { if (!drag) return; if (document.body.classList.contains('v2-editing')) { drag = null; cv.classList.remove('drag'); return; } const k = 180 / (Math.PI * R); M.G.lam = drag[2] - (e.clientX - drag[0]) * k; M.G.phi = Math.max(-60, Math.min(70, drag[3] + (e.clientY - drag[1]) * k)); redraw(); });
   const end = () => { drag = null; cv.classList.remove('drag'); }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  box.addEventListener('click', e => { const b = e.target.closest('[data-turn]'); if (b) turnTo(PINS[+b.dataset.turn].ll); });
+  box.addEventListener('click', e => { if (blocked(e)) return; const b = e.target.closest('[data-turn]'); if (b) turnTo(PINS[+b.dataset.turn].ll); });
 }
 document.addEventListener('click', e => {
   if (e.target.closest && e.target.closest('#mGeoDl')) return geoDownload();
@@ -312,5 +358,34 @@ const draw = () => { const q = pqLive(), wait = !q || q.todo > 0 ? 8000 : M.when
   if (!M.busy && Date.now() - M.at > wait) load(); paint(false); };
 addEventListener('resize', () => { if ($('v-map').classList.contains('on')) fit(); });
 new MutationObserver(() => { if ($('mCv')) redraw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-window.LK_MAP = { draw, clear: () => INS.clearView(M) };
+function getOperatorsData() {
+  const src = M.data || (window.LOOKOUT_MODEL && window.LOOKOUT_MODEL.ins && window.LOOKOUT_MODEL.ins.data) || (window.V2 && window.V2.insData) || null;
+  if (!src) return { own: [], else_: 0, oMax: 1, T: 0 };
+  const P = M.data ? pick() : (() => {
+    const o = {};
+    let tot = 0;
+    const nowO = obj(obj(src.now).o);
+    Object.entries(nowO).forEach(([k, v]) => { const n = +v || 0; if (n > 0) { o[k] = (o[k] || 0) + n; tot += n; } });
+    if (!tot) {
+      Object.values(obj(src.days)).forEach(d => {
+        Object.entries(obj(obj(d.geo).o)).forEach(([k, v]) => { const n = +v || 0; if (n > 0) { o[k] = (o[k] || 0) + n; tot += n; } });
+      });
+    }
+    return { o, tot };
+  })();
+  const T = P.tot || Object.values(P.o || {}).reduce((s, v) => s + (+v || 0), 0);
+  const own = Object.entries(P.o || {}).filter(([k, v]) => (+v || 0) > 0 && k !== '~').sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const else_ = (+(P.o && P.o['~']) || 0) + Object.entries(P.o || {}).filter(([k, v]) => k !== '~' && !own.find(x => x[0] === k)).reduce((a, [, v]) => a + (+v || 0), 0);
+  const oMax = Math.max(own.length ? own[0][1] : 0, else_, 1);
+  return { own, else_, oMax, T };
+}
+function renderOperatorsCardHtml(ownArg, elseArg, oMaxArg, totArg) {
+  let own = ownArg, else_ = elseArg, oMax = oMaxArg, T = totArg;
+  if (!Array.isArray(own)) { const d = getOperatorsData(); own = d.own; else_ = d.else_; oMax = d.oMax; T = d.T; }
+  const rows = own.map(([k, v]) => `<div><span class="nm"><span class="icons">${L.appTile(k, 11, 'mini')}</span><span>${esc(k)}</span></span><div class="bar" data-tip="${esc(`<b>${esc(k)}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / (oMax || 1) * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('');
+  const elseRow = else_ > 0 ? `<div><span class="nm"><span>Everyone else</span></span><div class="bar"><b style="width:${else_ / (oMax || 1) * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(else_, T))}</span></div>` : '';
+  return `<div class="card2 a-own"><div class="th"><h2>Who runs the servers</h2><span class="note">share of data</span></div>
+    <div class="xrows">${(rows || elseRow) ? rows + elseRow : '<div class="dim small">No server operator samples yet.</div>'}</div></div>`;
+}
+window.LK_MAP = { draw, clear: () => INS.clearView(M), data: () => M.data, getOperators: getOperatorsData, renderOperatorsCard: () => renderOperatorsCardHtml(), redrawGlobe: () => { if ($('mCv')) { size(); drawGlobe(); } } };
 })();

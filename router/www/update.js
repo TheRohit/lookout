@@ -150,14 +150,16 @@ function settings(v) {
   c.hidden = U.state === 'fail';
   const box = L.box(), on = U.auto ?? v.auto, retry = on ? ' It tries again in an hour.' : '';
   const ph = phase(v), j = v.install.job;
+  const fullVer = (window.V2 && window.V2.sysInfo && window.V2.sysInfo.version) || (v.current === 'dev' ? '' : v.current);
+  const isPre = /-(alpha|beta|rc)/i.test(String(fullVer || ''));
   const st = U.state === 'loading' ? ['', 'Checking…', '']
-    : v.status === 'dev' ? ['off', 'A development copy', 'It has no version number to compare.']
+    : v.status === 'dev' ? ['off', isPre ? 'Pre-release (dist-v2)' : 'Local build', isPre ? `Running ${fullVer} on the dist-v2 channel.` : '']
     : ph === 'run' ? ['', `Updating to ${j ? j.to : v.latest}…`, '']
     : ph === 'done' ? ['ok', `Updated to ${v.current}`, '']
     : ph === 'fail' ? ['slow', `The update to ${j.to} didn't finish`, j.reason ? cap(j.reason) : '']
     : U.checking ? ['off', 'Checking…', '']
     : v.newer ? ['', `${v.latest} available`, v.checked ? `Checked ${ago(v.checked)}.` : '']
-    : v.status === 'error' ? ['slow', "Couldn't check", `The ${box} couldn't reach GitHub Releases (rvcool5/Lookout-Mxv)${v.tried ? ` ${ago(v.tried)}` : ''}.${retry}${v.latest ? ` The last check found ${v.latest}.` : ''}`]
+    : v.status === 'error' ? ['slow', "Couldn't check", `The ${box} couldn't reach GitHub Releases (rvcool5/Lookout-Mxv)${U.raw && U.raw.error_detail ? ` (${U.raw.error_detail})` : ''}${v.tried ? ` ${ago(v.tried)}` : ''}.${retry}${v.latest ? ` The last check found ${v.latest}.` : ''}`]
     : v.status === 'never' ? ['off', 'Not checked yet', on ? `The ${box} checks every 6 hours.` : 'Automatic checks are off.']
     : ['ok', 'Up to date', v.checked ? `Checked ${ago(v.checked)}.` : ''];
   // aria-disabled, not disabled: a disabled button drops the keyboard focus
@@ -168,7 +170,7 @@ function settings(v) {
       + (v.install.can && !ph ? '<button class="btn2 ghost" data-upd="go">Update now</button>' : '')
       + `<button class="btn2 ghost" data-upd="check"${U.checking ? ' aria-disabled="true"' : ''}>Check now</button>`;
   const tip = `Every 6 hours the ${box} checks rvcool5/Lookout-Mxv on GitHub Releases for a newer release. Nothing about your network is sent.`;
-  const html = `<div${st[2] ? ` tabindex="0" data-k="updv" data-tip="${esc(st[2])}"` : ''}><span class="k">Lookout Mxv ${esc(v.current === 'dev' ? '' : v.current)}</span><span class="v">${st[0] ? SI(st[0]) : ''}<span>${esc(st[1])}</span>${btn}</span></div>`
+  const html = `<div${st[2] ? ` tabindex="0" data-k="updv" data-tip="${esc(st[2])}"` : ''}><span class="k">Lookout Mxv ${esc(fullVer)}</span><span class="v">${st[0] ? SI(st[0]) : ''}<span>${esc(st[1])}</span>${btn}</span></div>`
     + (U.state === 'loading' || v.status === 'dev' ? '' : `<div tabindex="0" data-k="updauto" data-tip="${esc(tip)}"><span class="k">Check automatically</span><span class="v"><span class="swst${on ? '' : ' dimv'}">${on ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" id="updAuto" role="switch" aria-label="Check for updates automatically"${on ? ' checked' : ''}><i aria-hidden="true"></i></label></span></div>`);
   if (kv.__h === html) return;
   // re-rendering replaces the nodes: give the focus back to the same control or row
@@ -232,7 +234,10 @@ async function check() {
   try {
     U.raw = await call('x', 'update_check', {}, null, { long: true }); U.at = Date.now(); U.state = 'ok';
     const v = vm();
-    if (v.status === 'error') toast(`Couldn't reach GitHub Releases (rvcool5/Lookout-Mxv).${v.auto ? ` The ${L.box()} tries again in an hour.` : ''}`, 'bad');
+    if (v.status === 'error') {
+      const why = U.raw && U.raw.error_detail ? ` (${U.raw.error_detail})` : '';
+      toast(`Couldn't reach GitHub Releases (rvcool5/Lookout-Mxv)${why}.${v.auto ? ` The ${L.box()} tries again in an hour.` : ''}`, 'bad');
+    }
     else toast(v.newer ? `lookout ${v.latest} is available` : 'lookout is up to date');
   } catch (f) { const t = say(f, { busy: 'A check is already running. Try again in a minute.', update_failed: "Couldn't check for updates." }); if (t) toast(t, 'bad'); }
   U.checking = false; paint();

@@ -729,6 +729,18 @@ local function wifi_env(t, m, tickn)
   end
 end
 
+-- Root-owned bounded syslog cache refresh for System Log UI (zero non-root logread spawns!)
+local function syslog_cache_tick(t, tickn)
+  if sys.replay then return end
+  local want_mt = sys.mtime("/tmp/lookout/syslog.want")
+  local want_now = want_mt and (t - want_mt < 120)
+  if not want_now and tickn ~= 1 and (tickn % 12 ~= 2) then return end
+  local ok, v2 = pcall(require, "lookout.v2")
+  if ok and v2 and v2.syslog_get then
+    pcall(v2.syslog_get, 200)
+  end
+end
+
 -- Router or access point is decided at start (config.lua). When what can be seen says the other
 -- mode on three checks in a row spanning 10 minutes or more (a cable moved, the box was
 -- re-purposed; not a phone tethered for a moment), note it and start over; history is kept.
@@ -859,6 +871,7 @@ local function step()
   local SW, PE, APF, LANS = MOD.SW, MOD.PE, MOD.APF, MOD.LANS
   local full6 = U.full6
   Days.roll()
+  pcall(syslog_cache_tick, t, tickn)
 
   if tickn % 30 == 1 then
     local ip2name, v6, lease4 = require("lookout.analytics.identity").leases(L, HN:leases() or {}, math.floor(t))
@@ -984,12 +997,51 @@ local function step()
   local ctot, cidle = smp.cpu_total or 0, smp.cpu_idle or 0
   local mt, ma = (smp.mem_total or 0) / 1024, (smp.mem_avail or 0) / 1024
 
-  -- WAN + Wi-Fi totals
+  -- WAN + Wi-Fi totals (direct /sys/class/net counters for HW-offload independence)
+  local function read_netdev_bytes(ifn)
+    if not ifn or ifn == "" then return nil end
+    local rx = tonumber((sys.readf("/sys/class/net/" .. ifn .. "/statistics/rx_bytes") or ""):match("^(%d+)"))
+    local tx = tonumber((sys.readf("/sys/class/net/" .. ifn .. "/statistics/tx_bytes") or ""):match("^(%d+)"))
+    if rx and tx then return { rx_bytes = rx, tx_bytes = tx } end
+    return nd[ifn]
+  end
+  local function read_link_cap_bps(ifn)
+    if not ifn or ifn == "" then return 1e9 end
+    local sp = tonumber((sys.readf("/sys/class/net/" .. ifn .. "/speed") or ""):match("^(%d+)"))
+    if sp and sp > 0 then return sp * 1e6 end
+    return 1e9
+  end
+  local function pick_active_wan()
+    if WAN and nd[WAN] then
+      local c = read_netdev_bytes(WAN)
+      if c and ((c.rx_bytes or 0) + (c.tx_bytes or 0) > 0) then
+        return WAN, c, false, "dev:" .. WAN
+      end
+    end
+    for _, cand in ipairs({ "phy1-sta0", "phy0-sta0", "pppoe-wan", "eth0.2", "wan" }) do
+      local c = read_netdev_bytes(cand)
+      if c and ((c.rx_bytes or 0) + (c.tx_bytes or 0) > 0) then
+        return cand, c, false, "dev:" .. cand
+      end
+    end
+    for ifn in pairs(nd) do
+      if ifn:find("sta", 1, true) then
+        local c = read_netdev_bytes(ifn)
+        if c and ((c.rx_bytes or 0) + (c.tx_bytes or 0) > 0) then
+          return ifn, c, false, "dev:" .. ifn
+        end
+      end
+    end
+    local lan_if = cfg.lan or "br-lan"
+    local lc = read_netdev_bytes(lan_if)
+    if lc then
+      return lan_if, { rx_bytes = lc.tx_bytes or 0, tx_bytes = lc.rx_bytes or 0 }, true, "lan:" .. lan_if
+    end
+    return nil, nil, false, "none"
+  end
   local prev = L.prev
-  local wc = WAN and nd[WAN]
-  -- absent WAN gets src="none" live so its return establishes a clean baseline instead of counting
-  -- cumulative bytes as one spike (replay keeps nil for frozen airtel/loop golden parity)
-  local wan = wc and { rx = wc.rx_bytes or 0, tx = wc.tx_bytes or 0, src = not sys.replay and ("dev:" .. WAN) or nil }
+  local wan_if, wc, wan_swapped, wan_src = pick_active_wan()
+  local wan = wc and { rx = wc.rx_bytes or 0, tx = wc.tx_bytes or 0, src = not sys.replay and wan_src or nil, ifn = wan_if, swapped = wan_swapped }
     or { rx = 0, tx = 0, src = not sys.replay and "none" or nil }
   -- hardware flow offloading: the WAN port's own counters (the kernel's miss offloaded traffic;
   -- they include the Ethernet and PPPoE headers, a percent or two). A change of source skips one
@@ -1045,8 +1097,14 @@ local function step()
       local SWM = require("lookout.switch")
       local is64 = L.sw and L.sw.is64 or false
       drx = SWM.delta(wan.rx, prev.wan.rx, dt, is64); dtx = SWM.delta(wan.tx, prev.wan.tx, dt, is64)
+    elseif wan.rx >= prev.wan.rx and wan.tx >= prev.wan.tx then
+      drx = wan.rx - prev.wan.rx; dtx = wan.tx - prev.wan.tx
     else
-      drx = U.delta(wan.rx, prev.wan.rx); dtx = U.delta(wan.tx, prev.wan.tx)
+      drx = 0; dtx = 0
+    end
+    local cap_bps = read_link_cap_bps(wan.ifn or WAN)
+    if (drx * 8 / dt) > (cap_bps * 2) or (dtx * 8 / dt) > (cap_bps * 2) then
+      drx = 0; dtx = 0
     end
     L.P.today.rx = L.P.today.rx + drx; L.P.today.tx = L.P.today.tx + dtx
     if not AP then MOD.COV.wan(drx + dtx) end
@@ -1055,6 +1113,8 @@ local function step()
   local down_bps = dt > 0 and drx * 8 / dt or 0
   local up_bps = dt > 0 and dtx * 8 / dt or 0
   U.ring(L.live.spark, U.r1(down_bps / 1e6), 60)
+  local peak_down_bps = 0
+  for _, v in ipairs(L.live.spark or {}) do if (v * 1e6) > peak_down_bps then peak_down_bps = v * 1e6 end end
 
   H.tick(t, drx, dtx, dwl, US.ct.count)
 
@@ -1158,28 +1218,41 @@ local function step()
   if L.perf then local ok, err = pcall(L.perf.tick, t); if not ok then io.stderr:write("lookout: performance: " .. tostring(err) .. "\n") end end
   if L.feed.on then L.feed.step(t, tickn, st, smp) end
 
-  -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
-  if live_ then
-    do local ok, err = pcall(L.fwd_step, t); if not ok then io.stderr:write("lookout: port forwards: " .. tostring(err) .. "\n") end end
+  -- nobody looking: skip building state.json most cycles, but flush a lightweight heartbeat every 60s
+  -- so /tmp/lookout/state.json never stalls for 300s+ while idle or on non-live tabs.
+  local heartbeat_ = (not live_) and (not oneshot) and (not sys.replay) and (m - (L._last_state_m or -1e9) >= 60)
+  if live_ or heartbeat_ then
+    if live_ then
+      do local ok, err = pcall(L.fwd_step, t); if not ok then io.stderr:write("lookout: port forwards: " .. tostring(err) .. "\n") end end
+    end
     local lk = lk_
-    if sys.replay or not L.dns_status or tickn % 5 == 1 then L.dns_status = L.probes.dns:status() end
+    if sys.replay or not L.dns_status or (live_ and tickn % 5 == 1) then
+      local okd, ds = pcall(function() return L.probes.dns:status() end)
+      if okd then L.dns_status = ds end
+    end
     local okn, nlist
-    if NODES then okn, nlist = pcall(NODES.list, t, lk) end
-    local state = require("lookout.normalize").build(L, { t = t, interval_s = live_ and cfg.tick_active or cfg.tick_idle, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
-                               down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
+    if live_ and NODES then okn, nlist = pcall(NODES.list, t, lk) end
+    local okb, state = pcall(function()
+      return require("lookout.normalize").build(L, { t = t, interval_s = live_ and cfg.tick_active or cfg.tick_idle, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
+                               down_bps = down_bps, up_bps = up_bps, speed_src = wan.src, speed_ts = t, speed_dt = dt, peak_down_bps = peak_down_bps, devs = devs, offline = offline, apps = apps,
                                retryhist = retryhist, sync_state = sync_state, stations = st,
                                topo = NP:topology(), dns_status = L.dns_status, uplink = L.uplink,
                                ports = ports_eff, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
                                feeding = L.feed.doc(), lookouts = lk, nodes = okn and nlist or nil, lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
-    if oneshot then
+    end)
+    if not okb then
+      io.stderr:write("lookout: normalize failed: " .. tostring(state) .. "\n")
+    elseif oneshot then
       if prev.st then io.write(sys.json.stringify(state)); if MOD.Q.SYNC then tail_step(t, m, devs) end; return true end
     else
       local run_dir = cfg.run_dir
       if sys.replay then
         sys.writef(run_dir .. "/state.json", sys.json.stringify(state))
+        L._last_state_m = m
       else
         L.state_cache = L.state_cache or {}
-        require("lookout.live_state").write(L.state_cache, run_dir, state, H.revision, MOD.E.revision, live_ and true or false)
+        local okw, werr = pcall(require("lookout.live_state").write, L.state_cache, run_dir, state, H.revision, MOD.E.revision, live_ and true or false)
+        if okw then L._last_state_m = m else io.stderr:write("lookout: state write failed: " .. tostring(werr) .. "\n") end
       end
     end
   end
@@ -1188,7 +1261,12 @@ local function step()
   tail_step(t, m, devs)
   if not oneshot then guard(t, m); MOD.ST.budget_tick(t, MOD.E.event) end
   I.save(t, live_)
-  if m - TM.doc >= 300 then TM.doc = m; run_doctor() end
+  if m - TM.doc >= 300 then
+    TM.doc = m; run_doctor()
+    if not sys.replay and not ONESHOT then
+      pcall(function() require("lookout.v2").check_devblk_health(cfg) end)
+    end
+  end
   if tickn % 30 == 7 then topology_watch(t) end
 end
 
@@ -1341,8 +1419,11 @@ local op = tonumber(readf(PIDF) or "")
 if op and op ~= sys.getpid() and sys.kill(op, 0) then return end
 writef(PIDF, tostring(sys.getpid()))
 -- names learned before a restart (kept in RAM only), so long-running streams keep their app
+-- Discard legacy flat ipdom.json lacking v == 2 (purges pre-alpha14 poisoned ip->domain maps on upgrade!)
 if sys.exists(RUN .. "/ipdom.json") then
-  local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; sys.remove(RUN .. "/ipdom.json")
+  local o = loadjson(RUN .. "/ipdom.json", nil)
+  if type(o) == "table" and o.v == 2 and type(o.m) == "table" then dns.old = o.m end
+  sys.remove(RUN .. "/ipdom.json")
 end
 DNS.seed()
 do
@@ -1462,10 +1543,18 @@ if not sys.replay then
   collectgarbage("collect")
 end
 
+-- Ensure all active app-blocking nftables/dnsmasq rules are loaded synchronously at boot (never wait 300s)
+if not sys.replay and not ONESHOT then
+  pcall(function() require("lookout.v2").reapply_blocks(cfg) end)
+end
+
 local loops = 0
 while true do
+  local t_step0 = sys.mono()
   local ok, err = pcall(step)
   if not ok then warn("", err) end
+  local dt_step = sys.mono() - t_step0
+  if dt_step > 5 then io.stderr:write(string.format("lookout: slow tick %.1fs (live=%s)\n", dt_step, tostring(viewing()))) end
   for _, v in ipairs(VENDOR) do
     if v.tick then ok, err = pcall(v.tick, now()); if not ok then warn((v.name or "vendor") .. ": ", err) end end
   end
@@ -1504,7 +1593,7 @@ while true do
   if sys.exists(RUN .. "/stop") or (cfg.ticks and loops >= cfg.ticks) or need_restart() then
     sys.remove(RUN .. "/stop"); sys.writef_if_changed(DATA .. "/hist.json", json.stringify(P)); Days.save(); I.save(now(), false, true)
     if L.perf then pcall(L.perf.save) end   -- the Performance page's last minutes
-    if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify(m)) end
+    if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify({ v = 2, m = m })) end
     if GP and not ONESHOT and I.q.floor then pcall(GP.prsave, DATA .. "/geoprobe.txt") end
     Q.stop()   -- rows still pending: one last batch for every sink, senders started
     pcall(PE.stop)   -- no hello from a collector that is not running

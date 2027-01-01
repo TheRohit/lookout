@@ -2,185 +2,198 @@
    Chart colours: one per named service, slots 1-5 of the categorical order (slot 1 the data blue),
    checked as a set for colour-blind and normal vision, adjacent pairs, light on #FFF and dark on
    #111. Slot 0 is the neutral "Other services", never a sixth hue. Text never takes a series colour. */
-#v-perf{--pc1:#3B82F6; --pc2:#F47230; --pc3:#00B894; --pc4:#F2A600; --pc5:#EE7FAC; --pc0:#A1A1AA; --pm1:#1D4ED8; --pm2:#3B82F6; --pm3:#93C5FD}
-:root[data-theme="dark"] #v-perf{--pc1:#338CED; --pc2:#E76624; --pc3:#00A888; --pc4:#D28E05; --pc5:#E24D8B; --pc0:#525252; --pm1:#60A5FA; --pm2:#3B82F6; --pm3:#1D4ED8}
+#v-perf,.v-perf-scope{--pc1:#3B82F6; --pc2:#F47230; --pc3:#00B894; --pc4:#F2A600; --pc5:#EE7FAC; --pc0:#A1A1AA; --pm1:#1D4ED8; --pm2:#3B82F6; --pm3:#93C5FD}
+:root[data-theme="dark"] #v-perf,:root[data-theme="dark"] .v-perf-scope{--pc1:#338CED; --pc2:#E76624; --pc3:#00A888; --pc4:#D28E05; --pc5:#E24D8B; --pc0:#525252; --pm1:#60A5FA; --pm2:#3B82F6; --pm3:#1D4ED8}
 /* memory parts: three steps of the data blue (services, files, core system), strongest first in either theme,
    then cache hatched and free empty */
 
-#v-perf .psw{width:10px; height:10px; border-radius:3px; flex:none; display:inline-block}
-#v-perf .psw .hat,#v-perf .pfsplit .hat{background:repeating-linear-gradient(135deg, var(--seq-2) 0 2px, transparent 2px 5px) !important; box-shadow:inset 0 0 0 1px var(--seq-2)}
-#v-perf .psw .fr,#v-perf .pfsplit .fr{background:var(--track) !important; box-shadow:inset 0 0 0 1px var(--hair-2)}
-#v-perf .th .r{margin-left:auto; display:flex; gap:var(--s2); align-items:center; flex:none}
-#v-perf .note{color:var(--t3); font-size:var(--fs-cap)}
-#v-perf .dim{color:var(--t3)}
-#v-perf .psw.av{display:inline-flex; overflow:hidden; gap:1px} #v-perf .psw.av i{flex:1}
-#v-perf .note [data-tip]{text-decoration:underline dotted; text-underline-offset:3px; cursor:help}
+#v-perf .psw,.v-perf-scope .psw{width:10px; height:10px; border-radius:3px; flex:none; display:inline-block}
+#v-perf .psw .hat,.v-perf-scope .psw .hat,#v-perf .pfsplit .hat,.v-perf-scope .pfsplit .hat{background:repeating-linear-gradient(135deg, var(--seq-2) 0 2px, transparent 2px 5px) !important; box-shadow:inset 0 0 0 1px var(--seq-2)}
+#v-perf .psw .fr,.v-perf-scope .psw .fr,#v-perf .pfsplit .fr,.v-perf-scope .pfsplit .fr{background:var(--track) !important; box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-perf .th .r,.v-perf-scope .th .r{margin-left:auto; display:flex; gap:var(--s2); align-items:center; flex:none}
+#v-perf .note,.v-perf-scope .note{color:var(--t3); font-size:var(--fs-cap)}
+#v-perf .dim,.v-perf-scope .dim{color:var(--t3)}
+#v-perf .psw.av,.v-perf-scope .psw.av{display:inline-flex; overflow:hidden; gap:1px} #v-perf .psw.av i{flex:1}
+#v-perf .note [data-tip],.v-perf-scope .note [data-tip]{text-decoration:underline dotted; text-underline-offset:3px; cursor:help}
 
 /* combined system overview & controls bar */
-#v-perf .pfoverview{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4); align-items:stretch}
-#v-perf .pftoolbar{display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--s3)}
-#v-perf .pfrsel{width:auto !important; min-width:136px; max-width:46%; flex:none; height:36px; padding:0 30px 0 12px; border-radius:8px; border:1px solid var(--hair-2); font:inherit; font-size:13px; font-weight:500; color:var(--t1); cursor:pointer; appearance:none; -webkit-appearance:none;
+#v-perf .pfoverview,.v-perf-scope .pfoverview{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4); align-items:stretch}
+#v-perf .pftoolbar,.v-perf-scope .pftoolbar{display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--s3)}
+#v-perf .pfrsel,.v-perf-scope .pfrsel{width:auto !important; min-width:136px; max-width:46%; flex:none; height:36px; padding:0 30px 0 12px; border-radius:8px; border:1px solid var(--hair-2); font:inherit; font-size:13px; font-weight:500; color:var(--t1); cursor:pointer; appearance:none; -webkit-appearance:none;
   background:var(--tile) no-repeat right 11px center / 10px 6px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2371717A' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
-:root[data-theme="dark"] #v-perf .pfrsel{background-color:rgba(255,255,255,.04)}
-#v-perf .pfrsel:hover{background-color:var(--soft)}
-#v-perf .pfmode{display:inline-flex; flex:none; background:var(--soft); padding:3px; border-radius:10px; gap:2px; box-shadow:inset 0 0 0 1px var(--hair)}
-#v-perf .pfmode button{border:0; background:none; height:32px; padding:0 14px; border-radius:8px; font:inherit; font-weight:500; color:var(--t2); cursor:pointer; transition:background .15s, color .15s; white-space:nowrap}
-#v-perf .pfmode button:hover{color:var(--t1)}
-#v-perf .pfmode button.on{background:var(--tile); color:var(--t1); font-weight:600; box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.06)}
-:root[data-theme="dark"] #v-perf .pfmode button.on{background:#2A2A2A; box-shadow:none}
+:root[data-theme="dark"] #v-perf .pfrsel,:root[data-theme="dark"] .v-perf-scope .pfrsel{background-color:rgba(255,255,255,.04)}
+#v-perf .pfrsel:hover,.v-perf-scope .pfrsel:hover{background-color:var(--soft)}
+#v-perf .pfmode,.v-perf-scope .pfmode{display:inline-flex; flex:none; background:var(--soft); padding:3px; border-radius:10px; gap:2px; box-shadow:inset 0 0 0 1px var(--hair)}
+#v-perf .pfmode button,.v-perf-scope .pfmode button{border:0; background:none; height:32px; padding:0 14px; border-radius:8px; font:inherit; font-weight:500; color:var(--t2); cursor:pointer; transition:background .15s, color .15s; white-space:nowrap}
+#v-perf .pfmode button:hover,.v-perf-scope .pfmode button:hover{color:var(--t1)}
+#v-perf .pfmode button.on,.v-perf-scope .pfmode button.on{background:var(--tile); color:var(--t1); font-weight:600; box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.06)}
+:root[data-theme="dark"] #v-perf .pfmode button.on,:root[data-theme="dark"] .v-perf-scope .pfmode button.on{background:#2A2A2A; box-shadow:none}
 
 /* top KPI strip */
-#v-perf .pfkpis{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4); align-items:stretch}
-#v-perf .pfkpi{gap:var(--s2); justify-content:space-between}
-#v-perf .pfkpi .kph{display:flex; align-items:center; justify-content:space-between; gap:8px}
-#v-perf .pfkpi .kph b{font-size:13px; font-weight:600; color:var(--t1); letter-spacing:-.01em}
-#v-perf .pfkpi .kph small{font-size:12px; color:var(--t3); font-variant-numeric:tabular-nums; white-space:nowrap}
-#v-perf .pfkpi .kpv{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap}
-#v-perf .pfkpi .xbig{font-size:30px; line-height:34px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums}
-#v-perf .pfkpi .u{color:var(--t2); font-size:14px; font-weight:500}
-#v-perf .pfkpi .n{color:var(--t3); font-size:12px; font-variant-numeric:tabular-nums}
-#v-perf .pfkpi .ksub{font-size:12px; line-height:17px; color:var(--t2); font-variant-numeric:tabular-nums}
-#v-perf .pfbar{height:7px; border-radius:4px; background:var(--track); overflow:hidden; display:flex; gap:1px}
-#v-perf .pfbar > i{display:block; height:100%; border-radius:4px; background:var(--pc1); transition:width .25s}
-#v-perf .pfbar.mem > i{background:var(--pm1)}
-#v-perf .pfbar > i.warn{background:var(--slow)}
-#v-perf .pfbar > i.crit{background:var(--drop)}
+#v-perf .pfkpis,.v-perf-scope .pfkpis{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4); align-items:stretch}
+#v-perf .pfkpi,.v-perf-scope .pfkpi{gap:var(--s2); justify-content:space-between}
+#v-perf .pfkpi .kph,.v-perf-scope .pfkpi .kph{display:flex; align-items:center; justify-content:space-between; gap:8px}
+#v-perf .pfkpi .kph b,.v-perf-scope .pfkpi .kph b{font-size:13px; font-weight:600; color:var(--t1); letter-spacing:-.01em}
+#v-perf .pfkpi .kph small,.v-perf-scope .pfkpi .kph small{font-size:12px; color:var(--t3); font-variant-numeric:tabular-nums; white-space:nowrap}
+#v-perf .pfkpi .kpv,.v-perf-scope .pfkpi .kpv{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap}
+#v-perf .pfkpi .xbig,.v-perf-scope .pfkpi .xbig{font-size:30px; line-height:34px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums}
+#v-perf .pfkpi .u,.v-perf-scope .pfkpi .u{color:var(--t2); font-size:14px; font-weight:500}
+#v-perf .pfkpi .n,.v-perf-scope .pfkpi .n{color:var(--t3); font-size:12px; font-variant-numeric:tabular-nums}
+#v-perf .pfkpi .ksub,.v-perf-scope .pfkpi .ksub{font-size:12px; line-height:17px; color:var(--t2); font-variant-numeric:tabular-nums}
+#v-perf .pfbar,.v-perf-scope .pfbar{height:7px; border-radius:4px; background:var(--track); overflow:hidden; display:flex; gap:1px}
+#v-perf .pfbar > i,.v-perf-scope .pfbar > i{display:block; height:100%; border-radius:4px; background:var(--pc1); transition:width .25s}
+#v-perf .pfbar.mem > i,.v-perf-scope .pfbar.mem > i{background:var(--pm1)}
+#v-perf .pfbar > i.warn,.v-perf-scope .pfbar > i.warn{background:var(--slow)}
+#v-perf .pfbar > i.crit,.v-perf-scope .pfbar > i.crit{background:var(--drop)}
 
 /* per-core bars */
-#v-perf .pfcores{display:grid; gap:6px}
-#v-perf .pfcore{display:grid; grid-template-columns:46px minmax(0,1fr) 38px; align-items:center; gap:8px; font-size:12px; font-variant-numeric:tabular-nums}
-#v-perf .pfcore span:first-child{color:var(--t2); font-weight:500}
-#v-perf .pfcore span:last-child{text-align:right; color:var(--t1); font-weight:600}
-#v-perf .pfcore i.tr{display:block; height:6px; border-radius:3px; background:var(--track); overflow:hidden}
-#v-perf .pfcore i.tr b{display:block; height:100%; border-radius:3px; background:var(--pc1); transition:width .2s}
+#v-perf .pfcores,.v-perf-scope .pfcores{display:grid; gap:6px}
+#v-perf .pfcore,.v-perf-scope .pfcore{display:grid; grid-template-columns:46px minmax(0,1fr) 38px; align-items:center; gap:8px; font-size:12px; font-variant-numeric:tabular-nums}
+#v-perf .pfcore span:first-child,.v-perf-scope .pfcore span:first-child{color:var(--t2); font-weight:500}
+#v-perf .pfcore span:last-child,.v-perf-scope .pfcore span:last-child{text-align:right; color:var(--t1); font-weight:600}
+#v-perf .pfcore i.tr,.v-perf-scope .pfcore i.tr{display:block; height:6px; border-radius:3px; background:var(--track); overflow:hidden}
+#v-perf .pfcore i.tr b,.v-perf-scope .pfcore i.tr b{display:block; height:100%; border-radius:3px; background:var(--pc1); transition:width .2s}
 
 /* CPU split & memory KPI micro grids */
-#v-perf .pfsplitbar{display:flex; height:10px; border-radius:5px; overflow:hidden; gap:2px; background:var(--track)}
-#v-perf .pfsplitbar i{display:block; height:100%; min-width:2px; transition:flex .2s}
-#v-perf .pfsleg{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; font-size:12px; font-variant-numeric:tabular-nums}
-#v-perf .pfsleg > span{display:flex; align-items:center; gap:6px; color:var(--t2)}
-#v-perf .pfsleg > span i{width:8px; height:8px; border-radius:2px; flex:none}
-#v-perf .pfsleg > span b{margin-left:auto; color:var(--t1); font-weight:600}
-#v-perf .pfkv2{display:grid; gap:6px}
-#v-perf .pfkv2 > div{display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:12px; font-variant-numeric:tabular-nums}
-#v-perf .pfkv2 > div span{color:var(--t2)}
-#v-perf .pfkv2 > div b{color:var(--t1); font-weight:600; text-align:right}
+#v-perf .pfsplitbar,.v-perf-scope .pfsplitbar{display:flex; height:10px; border-radius:5px; overflow:hidden; gap:2px; background:var(--track)}
+#v-perf .pfsplitbar i,.v-perf-scope .pfsplitbar i{display:block; height:100%; min-width:2px; transition:flex .2s}
+#v-perf .pfsleg,.v-perf-scope .pfsleg{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; font-size:12px; font-variant-numeric:tabular-nums}
+#v-perf .pfsleg > span,.v-perf-scope .pfsleg > span{display:flex; align-items:center; gap:6px; color:var(--t2)}
+#v-perf .pfsleg > span i,.v-perf-scope .pfsleg > span i{width:8px; height:8px; border-radius:2px; flex:none}
+#v-perf .pfsleg > span b,.v-perf-scope .pfsleg > span b{margin-left:auto; color:var(--t1); font-weight:600}
+#v-perf .pfkv2,.v-perf-scope .pfkv2{display:grid; gap:6px}
+#v-perf .pfkv2 > div,.v-perf-scope .pfkv2 > div{display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:12px; font-variant-numeric:tabular-nums}
+#v-perf .pfkv2 > div span,.v-perf-scope .pfkv2 > div span{color:var(--t2)}
+#v-perf .pfkv2 > div b,.v-perf-scope .pfkv2 > div b{color:var(--t1); font-weight:600; text-align:right}
 
 /* the one warning */
-#v-perf .pfwarn{grid-template-columns:18px minmax(0,1fr) auto; align-items:center; background:color-mix(in srgb, var(--slow) 12%, var(--tile)); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--slow) 30%, transparent); border-radius:var(--r-card)}
-#v-perf .pfwarn b{display:block; font-weight:500} #v-perf .pfwarn small{display:block; margin-top:4px}
-#v-perf .pfnone{grid-template-columns:18px minmax(0,1fr); display:grid; gap:var(--s3); color:var(--t2)}
-#v-perf .pfnone .si{width:18px; height:18px; margin-top:1px}
+#v-perf .pfwarn,.v-perf-scope .pfwarn{grid-template-columns:18px minmax(0,1fr) auto; align-items:center; background:color-mix(in srgb, var(--slow) 12%, var(--tile)); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--slow) 30%, transparent); border-radius:var(--r-card)}
+#v-perf .pfwarn b,.v-perf-scope .pfwarn b{display:block; font-weight:500} #v-perf .pfwarn small{display:block; margin-top:4px}
+#v-perf .pfnone,.v-perf-scope .pfnone{grid-template-columns:18px minmax(0,1fr); display:grid; gap:var(--s3); color:var(--t2)}
+#v-perf .pfnone .si,.v-perf-scope .pfnone .si{width:18px; height:18px; margin-top:1px}
 
 /* now */
-#v-perf .pfnow{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:var(--s4)}
-#v-perf .pfnow > div{display:grid; gap:var(--s1); align-content:start; min-width:0}
-#v-perf .pfnow .k{color:var(--t2); font-size:var(--fs-cap); justify-self:start}
-#v-perf .pfnow .v{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap}
-#v-perf .pfnow .u{color:var(--t2); font-size:var(--fs-title)} #v-perf .pfnow .u.t{margin-left:-4px}
-#v-perf .pfnow .n{color:var(--t3); font-size:var(--fs-cap)}
-#v-perf .xbig{font-variant-numeric:tabular-nums}
+#v-perf .pfnow,.v-perf-scope .pfnow{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:var(--s4)}
+#v-perf .pfnow > div,.v-perf-scope .pfnow > div{display:grid; gap:var(--s1); align-content:start; min-width:0}
+#v-perf .pfnow .k,.v-perf-scope .pfnow .k{color:var(--t2); font-size:var(--fs-cap); justify-self:start}
+#v-perf .pfnow .v,.v-perf-scope .pfnow .v{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap}
+#v-perf .pfnow .u,.v-perf-scope .pfnow .u{color:var(--t2); font-size:var(--fs-title)} #v-perf .pfnow .u.t{margin-left:-4px}
+#v-perf .pfnow .n,.v-perf-scope .pfnow .n{color:var(--t3); font-size:var(--fs-cap)}
+#v-perf .xbig,.v-perf-scope .xbig{font-variant-numeric:tabular-nums}
 
 /* charts */
-#v-perf .pfck{display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--s1) var(--s2); margin-bottom:var(--s2)}
-#v-perf .pfck b{font-weight:500}
-#v-perf .pflg{display:flex; flex-wrap:wrap; gap:var(--s1) var(--s4); margin-left:auto; color:var(--t2); font-size:var(--fs-cap); line-height:18px}
-#v-perf .pflg span{display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
-#v-perf .pfplot{position:relative; touch-action:pan-y; overflow:hidden; width:100%}
-#v-perf .pfplot svg{display:block; width:100%; max-width:100%; overflow:hidden}
-#v-perf .pfhist-hd{display:flex; justify-content:space-between; align-items:center; gap:var(--s3); margin:0}
-#v-perf .pfhist-hd h2{margin:0; font-size:15px; font-weight:600; color:var(--t1); letter-spacing:-.01em}
-#v-perf .pfhist-grid{display:grid; grid-template-columns:minmax(0,2fr) minmax(260px,1fr); gap:var(--s4); align-items:stretch}
-#v-perf .pfhist-grid > .card2{height:100%; margin:0}
-#v-perf .pfplot .gl{stroke:var(--hair); stroke-width:1; shape-rendering:crispEdges}
-#v-perf .pfplot .tk{fill:var(--t3); font-size:11px; font-family:var(--font); font-variant-numeric:tabular-nums}
-#v-perf .pfplot .gap{fill:var(--t3); font-size:11px; font-family:var(--font)}
-#v-perf .pfplot .hole{fill:var(--hair); opacity:.6}
-#v-perf .pfplot .band{stroke:var(--tile); stroke-width:.75; stroke-linejoin:round}
-#v-perf .pfplot .xh{stroke:var(--t2); stroke-width:1; stroke-dasharray:2 3; pointer-events:none}
-#v-perf .pfplot .mf{fill:var(--viz); opacity:.16} #v-perf .pfplot .ml{fill:none; stroke:var(--viz); stroke-width:2; stroke-linejoin:round}
-#v-perf .pfplot .cap{stroke:var(--t3); stroke-dasharray:3 3; stroke-width:1}
-#v-perf .pfplot .pk{fill:var(--tile); stroke:var(--t1); stroke-width:1.5}
-#v-perf .pfplot .pkl{fill:var(--t1); font-size:11px; font-weight:500; font-family:var(--font)}
-#v-perf .pftip{position:absolute; top:0; z-index:5; pointer-events:none; background:var(--tip-bg); color:var(--tip-t); box-shadow:var(--pop); border-radius:var(--r-in); padding:10px 12px; font-size:var(--fs-cap); line-height:16px; min-width:190px; display:grid; gap:4px}
-#v-perf .pftip .h{font-weight:600; display:flex; justify-content:space-between; gap:var(--s3); margin-bottom:2px}
-#v-perf .pftip .rw{display:flex; align-items:center; gap:6px} #v-perf .pftip .rw.sub{padding-left:16px; opacity:.75} #v-perf .pftip .rw em{font-style:normal; margin-left:auto; padding-left:var(--s3); font-variant-numeric:tabular-nums}
-#v-perf .pftop > div + div{margin-top:var(--s1)}
+#v-perf .pfck,.v-perf-scope .pfck{display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--s1) var(--s2); margin-bottom:var(--s2)}
+#v-perf .pfck b,.v-perf-scope .pfck b{font-weight:500}
+#v-perf .pflg,.v-perf-scope .pflg{display:flex; flex-wrap:wrap; gap:var(--s1) var(--s4); margin-left:auto; color:var(--t2); font-size:var(--fs-cap); line-height:18px}
+#v-perf .pflg span,.v-perf-scope .pflg span{display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+#v-perf .pfplot,.v-perf-scope .pfplot{position:relative; touch-action:pan-y; overflow:hidden; width:100%}
+#v-perf .pfplot svg,.v-perf-scope .pfplot svg{display:block; width:100%; max-width:100%; overflow:hidden}
+#v-perf .pfhist-hd,.v-perf-scope .pfhist-hd{display:flex; justify-content:space-between; align-items:center; gap:var(--s3); margin:0 0 12px 0}
+#v-perf .pfhist-hd h2,.v-perf-scope .pfhist-hd h2{margin:0; font-size:15px; font-weight:600; color:var(--t1); letter-spacing:-.01em}
+#v-perf .pfhist-grid,.v-perf-scope .pfhist-grid{display:grid; grid-template-columns:minmax(0,2fr) minmax(260px,1fr); gap:var(--s4); align-items:stretch}
+#v-perf .pfhist-grid > .card2,.v-perf-scope .pfhist-grid > .card2{height:100%; margin:0}
+#v-perf .pfplot .gl,.v-perf-scope .pfplot .gl{stroke:var(--hair); stroke-width:1; shape-rendering:crispEdges}
+#v-perf .pfplot .tk,.v-perf-scope .pfplot .tk{fill:var(--t3); font-size:11px; font-family:var(--font); font-variant-numeric:tabular-nums}
+#v-perf .pfplot .gap,.v-perf-scope .pfplot .gap{fill:var(--t3); font-size:11px; font-family:var(--font)}
+#v-perf .pfplot .hole,.v-perf-scope .pfplot .hole{fill:var(--hair); opacity:.6}
+#v-perf .pfplot .band,.v-perf-scope .pfplot .band{stroke:var(--tile); stroke-width:.75; stroke-linejoin:round}
+#v-perf .pfplot .xh,.v-perf-scope .pfplot .xh{stroke:var(--t2); stroke-width:1; stroke-dasharray:2 3; pointer-events:none}
+#v-perf .pfplot .mf,.v-perf-scope .pfplot .mf{fill:var(--viz); opacity:.16} #v-perf .pfplot .ml{fill:none; stroke:var(--viz); stroke-width:2; stroke-linejoin:round}
+#v-perf .pfplot .cap,.v-perf-scope .pfplot .cap{stroke:var(--t3); stroke-dasharray:3 3; stroke-width:1}
+#v-perf .pfplot .pk,.v-perf-scope .pfplot .pk{fill:var(--tile); stroke:var(--t1); stroke-width:1.5}
+#v-perf .pfplot .pkl,.v-perf-scope .pfplot .pkl{fill:var(--t1); font-size:11px; font-weight:500; font-family:var(--font)}
+#v-perf .pftip,.v-perf-scope .pftip{position:absolute; top:0; z-index:5; pointer-events:none; background:var(--tip-bg); color:var(--tip-t); box-shadow:var(--pop); border-radius:var(--r-in); padding:10px 12px; font-size:var(--fs-cap); line-height:16px; min-width:190px; display:grid; gap:4px}
+#v-perf .pftip .h,.v-perf-scope .pftip .h{font-weight:600; display:flex; justify-content:space-between; gap:var(--s3); margin-bottom:2px}
+#v-perf .pftip .rw,.v-perf-scope .pftip .rw{display:flex; align-items:center; gap:6px} #v-perf .pftip .rw.sub{padding-left:16px; opacity:.75} #v-perf .pftip .rw em{font-style:normal; margin-left:auto; padding-left:var(--s3); font-variant-numeric:tabular-nums}
+#v-perf .pftop > div + div,.v-perf-scope .pftop > div + div{margin-top:var(--s1)}
 
 /* services and the side column */
-#v-perf .pfrow{display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:var(--s4); align-items:start}
-#v-perf .pfside{display:grid; gap:var(--s4)}
-#v-perf .pftab{display:grid; margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1)}
-#v-perf .pfh,#v-perf .pfb{display:grid; grid-template-columns:minmax(0,1.7fr) minmax(110px,1fr) 128px minmax(110px,1fr) 16px; column-gap:var(--s4); align-items:center; padding:0 var(--s5)}
-#v-perf .pfh{color:var(--t3); font-size:var(--fs-cap); padding-bottom:var(--s2); border-bottom:1px solid var(--hair)}
-#v-perf .pfh > span:nth-child(n+2):nth-child(-n+4){text-align:right}
-#v-perf .pftab ul{list-style:none; margin:0; padding:0}
-#v-perf .pfr{border-bottom:1px solid var(--hair)} #v-perf .pfr:last-child{border-bottom:0}
-#v-perf .pfb{all:unset; box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1.7fr) minmax(110px,1fr) 128px minmax(110px,1fr) 16px; column-gap:var(--s4); align-items:center; padding:10px var(--s5); width:100%; cursor:pointer}
-#v-perf .pfb:hover{background:var(--inset)} #v-perf .pfb:focus-visible{outline:2px solid var(--blue); outline-offset:-2px}
-#v-perf .pfb > span{display:flex; align-items:center; gap:var(--s2); min-width:0}
-#v-perf .pfb .c1{align-items:flex-start} #v-perf .pfb .c1 .psw{margin-top:3px}
-#v-perf .pfb .c3,#v-perf .pfb .c4{justify-content:flex-end}
-#v-perf .nm{display:grid; gap:3px; min-width:0} #v-perf .nm b{font-weight:500; overflow-wrap:anywhere; display:flex; align-items:center; gap:6px; flex-wrap:wrap}
-#v-perf .nm .pidtag{font:500 10.5px/15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:0 5px; border-radius:4px; background:var(--inset); color:var(--t2); border:1px solid var(--hair)}
-#v-perf .nm small{color:var(--t3); font-size:var(--fs-cap); line-height:16px}
-#v-perf .pfm{flex:1; height:6px; border-radius:3px; background:var(--track); overflow:hidden; min-width:24px}
-#v-perf .pfm i{display:block; height:100%; border-radius:3px; background:var(--pc1); transition:width .2s}
-#v-perf .pftab.mode-mem .pfm i{background:var(--pm1)}
-#v-perf .pftab.mode-cpu .pfb .c2 .nv2,#v-perf .pftab.mode-mem .pfb .c2 .nv2{color:var(--t1); font-weight:600}
-#v-perf .nv2{font-variant-numeric:tabular-nums; min-width:56px; text-align:right; white-space:nowrap}
-#v-perf .chev{width:16px; height:16px; fill:none; stroke:var(--t3); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; transition:transform .15s}
-#v-perf .pfr.open .chev{transform:rotate(90deg)}
-#v-perf .pfp{background:var(--inset); padding:var(--s2) var(--s5) var(--s3) calc(var(--s5) + 18px); border-top:1px solid var(--hair)}
-#v-perf .pfp table{width:100%; border-collapse:collapse; font-size:var(--fs-cap)}
-#v-perf .pfp th{color:var(--t3); font-weight:400; text-align:left; padding:6px 0}
-#v-perf .pfp td{padding:5px 0; font-variant-numeric:tabular-nums}
-#v-perf .pfp .r{text-align:right}
-#v-perf .pfp .pfd{display:none}
-#v-perf .pfp code{font:12px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1)}
-#v-perf .pfp p{margin:var(--s2) 0 0; color:var(--t2); font-size:var(--fs-cap)} #v-perf .pfp p:first-child{margin-top:var(--s1)}
+#v-perf .pfrow,.v-perf-scope .pfrow{display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:var(--s4); align-items:start}
+#v-perf .pfside,.v-perf-scope .pfside{display:grid; gap:var(--s4)}
+#v-perf .pftab,.v-perf-scope .pftab{display:grid; margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1)}
+#v-perf .pftab,.v-perf-scope .pftab{overflow-x:auto; max-width:100%; -webkit-overflow-scrolling:touch}
+#v-perf .pfh,.v-perf-scope .pfh,#v-perf .pfb,.v-perf-scope .pfb{display:grid; grid-template-columns:minmax(160px,1.7fr) minmax(110px,1fr) 128px minmax(110px,1fr) 16px; column-gap:var(--s4); align-items:center; padding:0 var(--s5); min-width:520px}
+#v-perf .pfh,.v-perf-scope .pfh{color:var(--t3); font-size:var(--fs-cap); padding-bottom:var(--s2); border-bottom:1px solid var(--hair)}
+#v-perf .pfh > span:nth-child(n+2):nth-child(-n+4),.v-perf-scope .pfh > span:nth-child(n+2):nth-child(-n+4){text-align:right}
+#v-perf .pftab ul,.v-perf-scope .pftab ul{list-style:none; margin:0; padding:0}
+#v-perf .pfr,.v-perf-scope .pfr{border-bottom:1px solid var(--hair)} #v-perf .pfr:last-child{border-bottom:0}
+#v-perf .pfb,.v-perf-scope .pfb{all:unset; box-sizing:border-box; display:grid; grid-template-columns:minmax(160px,1.7fr) minmax(110px,1fr) 128px minmax(110px,1fr) 16px; column-gap:var(--s4); align-items:center; padding:10px var(--s5); width:100%; min-width:520px; cursor:pointer}
+#v-perf .pfb:hover,.v-perf-scope .pfb:hover{background:var(--inset)} #v-perf .pfb:focus-visible{outline:2px solid var(--blue); outline-offset:-2px}
+#v-perf .pfb > span,.v-perf-scope .pfb > span{display:flex; align-items:center; gap:var(--s2); min-width:0}
+#v-perf .pfb .c1,.v-perf-scope .pfb .c1{align-items:flex-start} #v-perf .pfb .c1 .psw{margin-top:3px}
+#v-perf .pfb .c3,.v-perf-scope .pfb .c3,#v-perf .pfb .c4,.v-perf-scope .pfb .c4{justify-content:flex-end}
+#v-perf .nm,.v-perf-scope .nm{display:grid; gap:3px; min-width:0} #v-perf .nm b{font-weight:500; overflow-wrap:anywhere; display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+#v-perf .nm .pidtag,.v-perf-scope .nm .pidtag{font:500 10.5px/15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:0 5px; border-radius:4px; background:var(--inset); color:var(--t2); border:1px solid var(--hair)}
+#v-perf .nm small,.v-perf-scope .nm small{color:var(--t3); font-size:var(--fs-cap); line-height:16px}
+#v-perf .pfm,.v-perf-scope .pfm{flex:1; height:6px; border-radius:3px; background:var(--track); overflow:hidden; min-width:24px}
+#v-perf .pfm i,.v-perf-scope .pfm i{display:block; height:100%; border-radius:3px; background:var(--pc1); transition:width .2s}
+#v-perf .pftab.mode-mem .pfm i,.v-perf-scope .pftab.mode-mem .pfm i{background:var(--pm1)}
+#v-perf .pftab.mode-cpu .pfb .c2 .nv2,.v-perf-scope .pftab.mode-cpu .pfb .c2 .nv2,#v-perf .pftab.mode-mem .pfb .c2 .nv2,.v-perf-scope .pftab.mode-mem .pfb .c2 .nv2{color:var(--t1); font-weight:600}
+#v-perf .nv2,.v-perf-scope .nv2{font-variant-numeric:tabular-nums; min-width:56px; text-align:right; white-space:nowrap}
+#v-perf .chev,.v-perf-scope .chev{width:16px; height:16px; fill:none; stroke:var(--t3); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; transition:transform .15s}
+#v-perf .pfr.open .chev,.v-perf-scope .pfr.open .chev{transform:rotate(90deg)}
+#v-perf .pfp,.v-perf-scope .pfp{background:var(--inset); padding:var(--s2) var(--s5) var(--s3) calc(var(--s5) + 18px); border-top:1px solid var(--hair)}
+#v-perf .pfp table,.v-perf-scope .pfp table{width:100%; border-collapse:collapse; font-size:var(--fs-cap)}
+#v-perf .pfp th,.v-perf-scope .pfp th{color:var(--t3); font-weight:400; text-align:left; padding:6px 0}
+#v-perf .pfp td,.v-perf-scope .pfp td{padding:5px 0; font-variant-numeric:tabular-nums}
+#v-perf .pfp .r,.v-perf-scope .pfp .r{text-align:right}
+#v-perf .pfp .pfd,.v-perf-scope .pfp .pfd{display:none}
+#v-perf .pfp code,.v-perf-scope .pfp code{font:12px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1)}
+#v-perf .pfp p,.v-perf-scope .pfp p{margin:var(--s2) 0 0; color:var(--t2); font-size:var(--fs-cap)} #v-perf .pfp p:first-child{margin-top:var(--s1)}
 
-#v-perf .pfsplit{display:flex; height:12px; border-radius:4px; overflow:hidden; gap:2px}
-#v-perf .pfsplit i{display:block; height:100%; min-width:2px}
-#v-perf .pfmr{display:grid; gap:10px}
-#v-perf .pfmr > div{display:grid; grid-template-columns:14px minmax(0,1fr) auto; gap:var(--s2); align-items:flex-start}
-#v-perf .pfmr .psw{margin-top:3px}
-#v-perf .pfmr small{display:block; color:var(--t3); font-size:var(--fs-cap); line-height:16px; margin-top:4px}
-#v-perf .pfmr em{font-style:normal; font-variant-numeric:tabular-nums}
+#v-perf .pfsplit,.v-perf-scope .pfsplit{display:flex; height:12px; border-radius:4px; overflow:hidden; gap:2px}
+#v-perf .pfsplit i,.v-perf-scope .pfsplit i{display:block; height:100%; min-width:2px}
+#v-perf .pfmr,.v-perf-scope .pfmr{display:grid; gap:10px}
+#v-perf .pfmr > div,.v-perf-scope .pfmr > div{display:grid; grid-template-columns:14px minmax(0,1fr) auto; gap:var(--s2); align-items:flex-start}
+#v-perf .pfmr .psw,.v-perf-scope .pfmr .psw{margin-top:3px}
+#v-perf .pfmr small,.v-perf-scope .pfmr small{display:block; color:var(--t3); font-size:var(--fs-cap); line-height:16px; margin-top:4px}
+#v-perf .pfmr em,.v-perf-scope .pfmr em{font-style:normal; font-variant-numeric:tabular-nums}
 
-#v-perf .pfpl{list-style:none; padding:0; display:grid; margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1)}
-#v-perf .pfpl button{all:unset; box-sizing:border-box; width:100%; display:grid; grid-template-columns:72px minmax(0,1fr) auto 16px; gap:var(--s3); align-items:flex-start; padding:10px var(--s5); border-top:1px solid var(--hair); cursor:pointer}
-#v-perf .pfpl button:hover{background:var(--inset)} #v-perf .pfpl button:focus-visible{outline:2px solid var(--blue); outline-offset:-2px}
-#v-perf .pfpl .t{color:var(--t2); font-variant-numeric:tabular-nums}
-#v-perf .pfpl .w{display:flex; gap:var(--s2); align-items:flex-start; min-width:0} #v-perf .pfpl .w .psw{margin-top:3px}
-#v-perf .pfpl .w small{display:block; color:var(--t3); font-size:var(--fs-cap); line-height:16px; margin-top:4px}
-#v-perf .pfpl em{font-style:normal; font-variant-numeric:tabular-nums; font-weight:500}
-#v-perf .pfpl .chev{margin-top:2px}
-#v-perf .pfq{margin:0}
+#v-perf .pfpl,.v-perf-scope .pfpl{list-style:none; padding:0; display:grid; margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1)}
+#v-perf .pfpl button,.v-perf-scope .pfpl button{all:unset; box-sizing:border-box; width:100%; display:grid; grid-template-columns:72px minmax(0,1fr) auto 16px; gap:var(--s3); align-items:flex-start; padding:10px var(--s5); border-top:1px solid var(--hair); cursor:pointer}
+#v-perf .pfpl button:hover,.v-perf-scope .pfpl button:hover{background:var(--inset)} #v-perf .pfpl button:focus-visible{outline:2px solid var(--blue); outline-offset:-2px}
+#v-perf .pfpl .t,.v-perf-scope .pfpl .t{color:var(--t2); font-variant-numeric:tabular-nums}
+#v-perf .pfpl .w,.v-perf-scope .pfpl .w{display:flex; gap:var(--s2); align-items:flex-start; min-width:0} #v-perf .pfpl .w .psw{margin-top:3px}
+#v-perf .pfpl .w small,.v-perf-scope .pfpl .w small{display:block; color:var(--t3); font-size:var(--fs-cap); line-height:16px; margin-top:4px}
+#v-perf .pfpl em,.v-perf-scope .pfpl em{font-style:normal; font-variant-numeric:tabular-nums; font-weight:500}
+#v-perf .pfpl .chev,.v-perf-scope .pfpl .chev{margin-top:2px}
+#v-perf .pfq,.v-perf-scope .pfq{margin:0}
 
 @media (max-width:1100px){
-  #v-perf .pfkpis{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #v-perf .pfhist-grid{grid-template-columns:minmax(0,1fr)}
-  #v-perf .pfrow{grid-template-columns:minmax(0,1fr)}
-  #v-perf .pfside{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  #v-perf .pfkpis,.v-perf-scope .pfkpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #v-perf .pfhist-grid,.v-perf-scope .pfhist-grid{grid-template-columns:minmax(0,1fr)}
+  #v-perf .pfrow,.v-perf-scope .pfrow{grid-template-columns:minmax(0,1fr)}
+  #v-perf .pfside,.v-perf-scope .pfside{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
 }
 @media (max-width:900px){
-  #v-perf .pfoverview{grid-template-columns:minmax(0,1fr)}
+  #v-perf .pfoverview,.v-perf-scope .pfoverview{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:760px){
-  #v-perf .pfoverview,#v-perf .pfkpis{grid-template-columns:minmax(0,1fr)}
-  #v-perf .pftoolbar{gap:var(--s2)}
-  #v-perf .pfmode button{padding:0 12px; font-size:13px}
-  #v-perf .pfrsel{height:38px; min-width:124px; font-size:14px; padding:0 28px 0 10px}
-  #v-perf .pfnow{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #v-perf .pflg{margin-left:0; width:100%}
-  #v-perf .th{flex-wrap:wrap} #v-perf .th .r{margin-left:0; width:100%}
-  #v-perf .pftab,#v-perf .pfpl{margin:0 calc(var(--s4) * -1) calc(var(--s4) * -1)}
-  #v-perf .pfh,#v-perf .pfb{grid-template-columns:minmax(0,1fr) 56px 72px 16px; padding-left:var(--s4); padding-right:var(--s4); column-gap:var(--s3)}
-  #v-perf .pfh .c3,#v-perf .pfb .c3,#v-perf .pfm{display:none}
-  #v-perf .pfp{padding-left:var(--s4); padding-right:var(--s4)}
+  #v-perf .pfoverview,.v-perf-scope .pfoverview,#v-perf .pfkpis,.v-perf-scope .pfkpis{grid-template-columns:minmax(0,1fr)}
+  #v-perf .pftoolbar,.v-perf-scope .pftoolbar{gap:var(--s2)}
+  #v-perf .pfmode button,.v-perf-scope .pfmode button{padding:0 12px; font-size:13px}
+  #v-perf .pfrsel,.v-perf-scope .pfrsel{height:38px; min-width:124px; font-size:14px; padding:0 28px 0 10px}
+  #v-perf .pfnow,.v-perf-scope .pfnow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #v-perf .pflg,.v-perf-scope .pflg{margin-left:0; width:100%}
+  #v-perf .th,.v-perf-scope .th{flex-wrap:wrap} #v-perf .th .r{margin-left:0; width:100%}
+  #v-perf .pftab,.v-perf-scope .pftab,#v-perf .pfpl,.v-perf-scope .pfpl{margin:0 calc(var(--s4) * -1) calc(var(--s4) * -1)}
+  #v-perf .pfh,.v-perf-scope .pfh,#v-perf .pfb,.v-perf-scope .pfb{grid-template-columns:minmax(0,1fr) 56px 72px 16px; padding-left:var(--s4); padding-right:var(--s4); column-gap:var(--s3)}
+  #v-perf .pfh .c3,.v-perf-scope .pfh .c3,#v-perf .pfb .c3,.v-perf-scope .pfb .c3,#v-perf .pfm,.v-perf-scope .pfm{display:none}
+  #v-perf .pfp,.v-perf-scope .pfp{padding-left:var(--s4); padding-right:var(--s4)}
   /* the description moves into the opened row */
-  #v-perf .pfb .nm small{display:none} #v-perf .pfp .pfd{display:block}
-  #v-perf .pfwarn{grid-template-columns:18px minmax(0,1fr)} #v-perf .pfwarn .btn2{grid-column:2; justify-self:start}
-  #v-perf .pfpl button{padding:10px var(--s4)}
+  #v-perf .pfb .nm small,.v-perf-scope .pfb .nm small{display:none} #v-perf .pfp .pfd{display:block}
+  #v-perf .pfwarn,.v-perf-scope .pfwarn{grid-template-columns:18px minmax(0,1fr)} #v-perf .pfwarn .btn2{grid-column:2; justify-self:start}
+  #v-perf .pfpl button,.v-perf-scope .pfpl button{padding:10px var(--s4)}
 }
+
+/* Alpha10: mounted inside Tools (.v-perf-scope) — hide duplicate inner tab bar & enforce icon bounds */
+.v-perf-scope .pfmode{display:none !important}
+.v-perf-scope .chev{width:16px !important; height:16px !important; min-width:16px; flex:none; fill:none !important; stroke:var(--t3) !important; stroke-width:1.5}
+.v-perf-scope .pfplot svg{display:block; width:100%; height:auto; max-width:100%}
+.v-perf-scope .pfplot .mf{fill:var(--pm1, #3B82F6) !important; opacity:.18 !important}
+.v-perf-scope .pfplot .ml{fill:none !important; stroke:var(--pm1, #3B82F6) !important; stroke-width:2}
+.v-perf-scope .pf-mxv-bar{justify-content:flex-end}
+.v-perf-scope .pf-mxv-cap{display:flex; flex-wrap:wrap; align-items:center; gap:10px}
+.v-perf-scope .pf-mxv-redact{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--t2); cursor:pointer}
+.v-perf-scope .pftoolbar{margin:12px 0}
+.v-perf-scope #pfBody{display:grid; gap:14px}

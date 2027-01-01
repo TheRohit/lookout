@@ -46,7 +46,7 @@ end
 
 local EMPTY = {}
 
-M.MAX_BODY = 16384
+M.MAX_BODY = 65536
 
 local function pct_decode(h) return schar(tonumber(h, 16)) end
 local function unpct(s) return (sgsub(s, "%%(%x%x)", pct_decode)) end
@@ -231,7 +231,7 @@ end
 
 -- on every answer, whichever server sends it (uhttpd CGI or httpd.lua, which adds them to its
 -- static files too): no framing, no type sniffing, no address leaking to other sites
-local HEADERS = { ["X-Frame-Options"] = "DENY", ["X-Content-Type-Options"] = "nosniff", ["Referrer-Policy"] = "same-origin" }
+local HEADERS = { ["X-Frame-Options"] = "DENY", ["X-Content-Type-Options"] = "nosniff", ["Referrer-Policy"] = "no-referrer" }
 M.HEADERS = HEADERS
 
 M.GZIP_MIN = 1024

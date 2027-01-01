@@ -28,11 +28,13 @@ function M.day(d, mac)
 end
 
 local function keys(L, mac)
+  mac = tostring(mac or ""):lower()
   local set = { [mac] = true }
   if L.mac2ip[mac] then set[L.mac2ip[mac]] = true end
-  for ip, m in pairs(L.ip2mac) do if m == mac then set[ip] = true end end
-  for ip, key in pairs(L.v6nb or {}) do if set[key] then set[ip] = true end end
-  for ip, key in pairs(L.v6key or {}) do if set[key] then set[ip] = true end end
+  for m, ip in pairs(L.mac2ip or {}) do if tostring(m):lower() == mac then set[ip] = true end end
+  for ip, m in pairs(L.ip2mac or {}) do if tostring(m):lower() == mac then set[ip] = true end end
+  for ip, key in pairs(L.v6nb or {}) do if set[key] or tostring(key):lower() == mac then set[ip] = true end end
+  for ip, key in pairs(L.v6key or {}) do if set[key] or tostring(key):lower() == mac then set[ip] = true end end
   return set
 end
 
@@ -86,6 +88,7 @@ local function state(L, mac, private, erase, set)
 end
 
 function M.set(L, mac, enabled)
+  mac = tostring(mac or ""):lower()
   if S.state.fallback then return nil, "Reconnect history storage before changing privacy mode." end
   local set = keys(L, mac)
   if enabled then
@@ -109,12 +112,14 @@ function M.set(L, mac, enabled)
 end
 
 function M.erase(L, mac)
+  mac = tostring(mac or ""):lower()
   if S.state.fallback then return nil, "Reconnect history storage before erasing history." end
   local set = keys(L, mac)
   local ok, err = Q.erase(mac, set, function(d) return M.day(d, mac) end)
   if not ok then return nil, err end
   local P = L.P
   P.dev[mac], P.seen[mac] = nil, nil
+  if L.prev and L.prev.st then L.prev.st[mac] = nil end
   require("lookout.analytics.identity").forget(L, mac)
   events(P.events, mac)
   -- An empty ring on the next boot must not bring an erased association back.

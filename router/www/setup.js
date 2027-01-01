@@ -86,13 +86,13 @@ const cmd = c => `<span class="cmd"><code>${esc(c)}</code><button type="button" 
 const msg = (kind, icon, html) => `<div class="msgx ${kind}">${icon}<div>${html}</div></div>`;
 
 const STEPS = [
-  { id: 'router', t: 'Your router', sub: 'lookout checked what it can read on this router. Nothing has been recorded yet, and nothing on the router has changed.' },
+  { id: 'router', t: 'Your router', sub: 'Lookout-Mxv checked what it can read on this router. Nothing has been recorded yet, and nothing on the router has changed.' },
   { id: 'interfaces', t: 'Interfaces', sub: 'Which connection leads to the internet and which networks are yours. Everything is filled in from the router’s own settings.' },
-  { id: 'storage', t: 'Storage', sub: 'Where lookout keeps history, and for how long. Settings and the password stay on the router either way.' },
-  { id: 'features', t: 'Features', sub: 'Each switch shows what it costs this router. You can change all of these later in Settings.' },
-  { id: 'privacy', t: 'Privacy and security', sub: 'Who can open the dashboard, and what lookout keeps.' },
+  { id: 'storage', t: 'Storage', sub: 'Where Lookout-Mxv keeps history, and for how long. Settings and the password stay on the router either way.' },
+  { id: 'features', t: 'Features', sub: 'Each switch shows what it costs this router. You can change all of these later in System.' },
+  { id: 'privacy', t: 'Privacy and security', sub: 'Who can open the dashboard, and what Lookout-Mxv keeps.' },
   { id: 'review', t: 'Review', sub: 'Nothing on the router has changed yet. Apply saves these settings.' },
-  { id: 'firstdata', t: 'First data', sub: 'lookout is running. These fill in as data arrives.' }];
+  { id: 'firstdata', t: 'First data', sub: 'Lookout-Mxv is running. These fill in as data arrives.' }];
 const IDX = Object.fromEntries(STEPS.map((s, i) => [s.id, i]));
 
 /* wizard state */
@@ -367,7 +367,7 @@ function render(full) {
   }).join('');
   $('pN').textContent = `Step ${i + 1} of ${STEPS.length}`; $('pT').textContent = st.t; $('pB').style.width = `${(i + 1) / STEPS.length * 100}%`;
   $('sT').textContent = st.t; $('sSub').textContent = W.step === 'review' && W.run ? 'Applying your settings. Only lookout itself restarts.' : st.sub;
-  document.title = `${st.t} · Set up lookout`;
+  document.title = `${st.t} · Set up Lookout-Mxv`;
   const active = document.activeElement, aid = active && active.id, keep = active && active.closest && active.closest('#sBody') && aid;
   $('sBody').innerHTML = W.err.detect ? failMsg(W.err.detect, 'Could not read the router’s checks.', 'redetect') : ({ router: vRouter, interfaces: vIfaces, storage: vStorage, features: vFeatures, privacy: vPrivacy, review: vReview, firstdata: vFirst }[st.id])();
   $('abar').innerHTML = actionBar();
@@ -445,7 +445,7 @@ function checkRow(c) {
 }
 function vRouter() {
   const r = W.report;
-  if (!r) return loadingCard('Your router', 2) + loadingCard('What lookout can see here', 6);
+  if (!r) return loadingCard('Your router', 2) + loadingCard('What Lookout-Mxv can see here', 6);
   const rt = r.router, p = rt.profile || {}, ram = rt.ram_bytes ? `${Math.round(rt.ram_bytes / 2 ** 20)} MB memory` : null;
   const fam = rt.target ? rt.target.split('/').pop().replace(/^./, x => x.toUpperCase()) : 'similar';
   const rel = (rt.release || '').replace(/(\d+\.\d+)\.\d+/, '$1');
@@ -707,7 +707,7 @@ function vPrivacy() {
     <p class="note">The internet side is never offered here. To open the dashboard from outside, set up remote access later in Settings.</p></section>
   <section class="card2"><div class="th"><h2>What lookout keeps</h2></div><p class="stmt" id="stmt">${esc(retentionStmt())}</p>
     ${msg('', INFO, '<p><b>One password sees everything.</b> Everyone who has this password can see every device’s activity.</p>')}
-    ${msg('', INFO, '<p>People who use this network should be told that it is monitored. <a class="lnk" href="https://github.com/TheRohit/lookout#privacy" target="_blank" rel="noopener noreferrer">What to tell them</a></p>')}</section>`;
+    ${msg('', INFO, '<p>People who use this network should be told that it is monitored. <a class="lnk" href="https://github.com/rvcool5/Lookout-Mxv#privacy" target="_blank" rel="noopener noreferrer">What to tell them</a></p>')}</section>`;
 }
 function genPw() {
   const A = 'abcdefghjkmnpqrstuvwxyz23456789', b = new Uint8Array(16); crypto.getRandomValues(b);
@@ -739,7 +739,7 @@ function vReview() {
     ['Sign-in', `${d.server.auth === 'luci' ? 'Router admin login' : 'Dashboard password'} · ${d.server.listen.map(n => ROLE_T[(d.interfaces.find(i => i.name === n) || {}).role] || n).join(', ').toLowerCase()}`, 'privacy']];
   let plan;
   if (W.err.plan) plan = failMsg(W.err.plan, 'Could not prepare the list of changes.', 'replan');
-  else if (!W.plan) plan = loadingCard('lookout will now', 3);
+  else if (!W.plan) plan = loadingCard('Lookout-Mxv will now', 3);
   else {
     const P = W.plan, now = P.actions.filter(a => a.id !== 'dns_restart'), dns = P.actions.find(a => a.id === 'dns_restart');
     plan = `${P.errors.length ? msg('err', SI.drop, `<p><b>Fix these before applying.</b></p>${P.errors.map(e => `<p>${esc(e.why)} ${e.step ? `<button class="lnk" data-go="${esc(e.step)}">Edit</button>` : ''}</p>`).join('')}`) : ''}

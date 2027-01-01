@@ -65,7 +65,7 @@ end
 -- uclient-fetch messages (stderr) -> status or error
 function M.parse_uclient(text, rc)
   text = text or ""
-  local st = tonumber(text:match("HTTP error (%d+)"))
+  local st = tonumber((text:match("HTTP error (%d+)")))
   if st then return st end
   if rc == 0 then return 200 end
   if text:find("resolve", 1, true) then return nil, "dns" end
@@ -79,7 +79,7 @@ function M.fetch(sys, url, tmp)
   local curl = sys.exists("/usr/bin/curl") or sys.exists("/bin/curl")
   if curl then
     local head = sys.run("curl -sS -o '" .. tmp .. "' -D - --max-time 15 --proto =https -A lookout-verify '" .. url .. "' 2>&1; echo \"rc=$?\"") or ""
-    local rc = tonumber(head:match("rc=(%d+)%s*$"))
+    local rc = tonumber((head:match("rc=(%d+)%s*$")))
     local status, loc = M.parse_curl_head(head)
     local body = sys.readf(tmp); sys.remove(tmp)
     if not status then
@@ -89,7 +89,7 @@ function M.fetch(sys, url, tmp)
     return { status = status, location = loc, body = body }
   end
   local msg = sys.run("uclient-fetch -T 15 -O '" .. tmp .. "' '" .. url .. "' 2>&1; echo \"rc=$?\"") or ""
-  local rc = tonumber(msg:match("rc=(%d+)%s*$"))
+  local rc = tonumber((msg:match("rc=(%d+)%s*$")))
   local status, err = M.parse_uclient(msg, rc)
   local body = sys.readf(tmp); sys.remove(tmp)
   if err then return { err = err } end

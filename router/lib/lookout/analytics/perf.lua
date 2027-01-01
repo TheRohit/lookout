@@ -114,7 +114,7 @@ function M.parse_cpu(s)
     per_core[#per_core + 1] = { total = ctot, busy = cbusy }
   end
   local cores = #per_core
-  local intr = tonumber(s:match("\nintr%s+(%d+)"))
+  local intr = tonumber((s:match("\nintr%s+(%d+)")))
   return { total = tot, busy = tot - idle, irq = irq, user = user, sys = sys_t, idle = idle,
            intr = intr, per_core = per_core, cores = cores > 0 and cores or nil }
 end
@@ -123,7 +123,7 @@ end
 function M.parse_mem(s)
   s = s or ""
   s = "\n" .. s   -- each key at a line start: "Cached" is not "SwapCached"
-  local function kb(k) return (tonumber(s:match("\n" .. k .. ":%s*(%d+)")) or 0) * 1024 end
+  local function kb(k) return (tonumber((s:match("\n" .. k .. ":%s*(%d+)"))) or 0) * 1024 end
   local total = kb("MemTotal"); if total <= 0 then return nil end
   local shm, free = kb("Shmem"), kb("MemFree")
   local buffers, cached, sreclaim = kb("Buffers"), kb("Cached"), kb("SReclaimable")

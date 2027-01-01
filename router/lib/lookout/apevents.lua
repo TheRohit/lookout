@@ -187,7 +187,7 @@ function P:feed(b)
     local head = h:sub(1, cut - 1)
     b = h:sub(cut + len)
     self.head = nil
-    self.status = tonumber(head:match("^HTTP/1%.[01] (%d%d%d)"))
+    self.status = tonumber((head:match("^HTTP/1%.[01] (%d%d%d)")))
     if not self.status then self.state, self.why = "bad", "not an HTTP answer"; return out end
     local low = head:lower()
     self.ctype = low:match("\ncontent%-type:%s*([^;\r\n]*)")

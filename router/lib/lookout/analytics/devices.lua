@@ -52,8 +52,15 @@ function M.init(L_)
 end
 
 function M.erase(mac)
+  mac = tostring(mac or ""):lower()
+  if mac == "" then return end
   devacc.b[mac], live.wired[mac] = nil, nil
-  for i = 1, 5 do live[ERASE_KEYS[i]][mac] = nil end
+  for i = 1, 5 do if live[ERASE_KEYS[i]] then live[ERASE_KEYS[i]][mac] = nil end end
+  if live.present then live.present[mac] = nil end
+  if live.w_present then live.w_present[mac] = nil end
+  if live.seeded then live.seeded[mac] = nil end
+  if live.lastband then live.lastband[mac] = nil end
+  if live.nodeseen then live.nodeseen[mac] = nil end
 end
 
 local function wired_acct(mac, key, ports, prates, flow_ok, flowrate, nlbwrate, dt, dt8, t_floor, min_dev, P_dev, devacc_b, devspark, bsince, usince)
@@ -242,13 +249,13 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
       local ml = tostring(mac or ""):lower()
       if (not live_present[mac] or fresh_join) and prev_st and not (snode and not (live_nodeseen and live_nodeseen[snode])) then
         -- (a device on an access point with no signal yet, a join the live feed saw before the next poll: none is written)
-        E.event(mac, "join", format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, (sig or not snode) and (" at " .. (sig or "?") .. " dBm") or "", s.channel and (" on channel " .. floor(s.channel)) or ""))
+        E.event(mac, "join", format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, sig and (" at " .. sig .. " dBm") or "", s.channel and (" on channel " .. floor(s.channel)) or ""))
         existing_join_macs[ml] = true
       elseif not live_present[mac] and not live_seeded[mac] and not (snode and not (live_nodeseen and live_nodeseen[snode])) then
         if not existing_join_macs[ml] then
           local at = s.connected_s and floor(t - min(s.connected_s, 86400 * 7)) or (pd and pd.first or t_floor)
           if at > (P.reset_at or 0) then
-            E.event(mac, "join", format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, (sig or not snode) and (" at " .. (sig or "?") .. " dBm") or "", s.channel and (" on channel " .. floor(s.channel)) or ""), at)
+            E.event(mac, "join", format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, sig and (" at " .. sig .. " dBm") or "", s.channel and (" on channel " .. floor(s.channel)) or ""), at)
             existing_join_macs[ml] = true
           end
         end
@@ -389,6 +396,23 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
   if dt > 0 then
     local has_v6only = v6only and next(v6only) ~= nil
     local function wired_join(mac, ip)
+    -- Format link/port label accurately (never call phy0-ap0 "Wired LAN"!)
+    local function fmt_port_msg(port, ip)
+      local p = port and tostring(port) or nil
+      local label
+      if p and p:match("^phy0%-ap") then
+        label = "2.4 GHz Wi-Fi (" .. p .. ")"
+      elseif p and p:match("^phy1%-ap") then
+        label = "5 GHz Wi-Fi (" .. p .. ")"
+      elseif p and p:match("^phy2%-ap") then
+        label = "6 GHz Wi-Fi (" .. p .. ")"
+      elseif p and (p:match("^phy%d+%-sta") or p:match("^wwan")) then
+        label = "Uplink (" .. p .. ")"
+      else
+        label = "Wired LAN" .. (p and (" (" .. p .. ")") or "")
+      end
+      return format("Connected via %s%s.", label, ip and (" · " .. ip) or "")
+    end
       if not live_w_present[mac] then
         local port = ports and ports[mac]
         if not live_seeded[mac] then
@@ -396,13 +420,13 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
           if not existing_join_macs[ml] then
             local at = (P_dev[mac] and P_dev[mac].first) or t_floor
             if at > (P.reset_at or 0) then
-              E.event(mac, "join", format("Connected via Wired LAN%s%s.", port and (" (" .. tostring(port) .. ")") or "", ip and (" · " .. ip) or ""), at)
+              E.event(mac, "join", fmt_port_msg(port, ip), at)
               existing_join_macs[ml] = true
             end
           end
           live_seeded[mac] = true
         elseif prev_st then
-          E.event(mac, "join", format("Connected via Wired LAN%s%s.", port and (" (" .. tostring(port) .. ")") or "", ip and (" · " .. ip) or ""))
+          E.event(mac, "join", fmt_port_msg(port, ip))
         end
         live_w_present[mac] = true
       end

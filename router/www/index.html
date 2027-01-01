@@ -6,8 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF">
 <meta name="lookout-version" content="">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%276%27%20fill=%27%23000%27/%3E%3Ctext%20x=%2716%27%20y=%2721%27%20text-anchor=%27middle%27%20font-family=%27ui-monospace,SFMono-Regular,Menlo,Consolas,monospace%27%20font-weight=%27700%27%20font-size=%2715%27%20fill=%27%23fff%27%3E%5Bl%5D%3C/text%3E%3C/svg%3E">
-<title>Lookout Mxv</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%278%27%20fill=%27%231B4ED8%27/%3E%3Ccircle%20cx=%2716%27%20cy=%2716%27%20r=%278%27%20fill=%27none%27%20stroke=%27%23fff%27%20stroke-width=%272.2%27/%3E%3Ccircle%20cx=%2716%27%20cy=%2716%27%20r=%273%27%20fill=%27%23fff%27/%3E%3Cpath%20d=%27M16%2016l6-6%27%20stroke=%27%23fff%27%20stroke-width=%272.2%27%20stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<title>Lookout-Mxv</title>
 <script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|channels|performance|topology|radios|access-points|devices|vpn|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
 <script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
@@ -152,7 +152,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 #fToggle{display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px}
 #fToggle .fbadge{display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:var(--blue); color:#fff; font-size:11px; font-weight:600; line-height:1}
 #fToggle .chev{width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; color:var(--t3)}
-#fpane{display:none; position:absolute; top:calc(100% + 6px); right:0; width:min(320px,calc(100vw - 32px)); max-height:70vh; overflow:auto; z-index:55; background:var(--card); border:1px solid var(--line-2); border-radius:12px; box-shadow:0 16px 40px -8px rgba(0,0,0,.28)}
+#fpane{display:none; position:absolute; top:calc(100% + 6px); left:0; right:auto; width:min(320px,calc(100vw - 32px)); max-height:70vh; overflow:auto; z-index:55; background:var(--card); border:1px solid var(--line-2); border-radius:12px; box-shadow:0 16px 40px -8px rgba(0,0,0,.28)}
 #v-clients.fopen #fpane{display:block}
 #fpane .ph{display:flex; align-items:center; gap:8px; min-height:44px; padding:8px 14px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--card); z-index:2}
 #fpane .ph b{font-weight:600; font-size:13px}
@@ -284,7 +284,7 @@ tbody tr:last-child td{border-bottom:0}
 table:has(> tbody > tr:only-child > td[colspan]) > thead{display:none}   /* one message row: no column headers over it */
 td.r,th.r{text-align:right}
 .t-wide{min-width:640px} .t-mid{min-width:600px}
-.warn{display:inline-block; width:14px; height:14px; margin-right:6px; vertical-align:-2px; fill:none; stroke:var(--yellow-t); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round}
+svg.warn{display:inline-block; width:14px; height:14px; margin-right:6px; vertical-align:-2px; fill:none; stroke:var(--yellow-t); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round}
 .btns{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px; border-top:1px solid var(--line)}
 
 /* ---------- other views ---------- */
@@ -308,8 +308,8 @@ svg.topo{display:block}
 @keyframes flash{from{background:var(--blue-soft)}}
 
 /* ---------- overlays ---------- */
-.toast{position:fixed; left:50%; bottom:calc(24px + var(--sab)); transform:translate(-50%,20px); opacity:0; background:var(--t1); color:var(--card); padding:10px 14px; border-radius:9px; z-index:95; transition:opacity .2s, transform .2s; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); text-align:center}
-.toast.show{opacity:1; transform:translate(-50%,0)} .toast.bad{background:#D23535; color:#fff}
+.toast{position:fixed; right:24px; bottom:24px; left:auto; transform:translateY(18px); opacity:0; background:var(--t1); color:var(--card); padding:10px 14px; border-radius:9px; z-index:999; transition:opacity .2s, transform .2s; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); text-align:left; box-shadow:0 8px 24px rgba(15,23,42,.2)}
+.toast.show{opacity:1; transform:translateY(0)} .toast.bad{background:#D23535; color:#fff}
 .keybox{position:fixed; inset:0; background:var(--shade); display:grid; place-items:center; z-index:90; padding:16px}
 .keycard{width:min(380px,100%); display:grid; gap:12px; padding:24px; border-radius:20px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
 .keycard .btn,.dlgc .btn{height:36px}
@@ -492,44 +492,44 @@ dialog::backdrop{background:var(--shade)}
 </style>
 <link href="design.css" rel="stylesheet">
 <link href="aps.css" rel="stylesheet">
+<link href="v2.css" rel="stylesheet">
 </head>
 <body>
 <div class="app" id="app">
   <header class="top">
-    <div class="logo" role="img" aria-label="Lookout Mxv"><span class="l-nm">Lookout Mxv</span></div>
-    <div class="logo mark" role="img" aria-label="Lookout Mxv">Mxv</div>
+    <div class="logo lk-mxv-logo" role="img" aria-label="Lookout-Mxv"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1B4ED8"/><circle cx="16" cy="16" r="8" fill="none" stroke="#fff" stroke-width="2.2" opacity=".92"/><circle cx="16" cy="16" r="3" fill="#fff"/><path d="M16 16l6.2-6.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg><span class="l-nm">Lookout-Mxv</span></div>
+    <div class="logo mark" role="img" aria-label="Lookout-Mxv">Mxv</div>
     <div class="brand" id="brandTitle"></div>
+    <div class="v2-hdr-subnav" id="v2HdrSubnav" aria-label="Section navigation"></div>
     <div class="tright">
+      <button class="v2-cmdk-btn" id="v2CmdKBtn" type="button" aria-label="Quick jump search" title="Quick jump (Cmd/Ctrl+K)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span>Search…</span><kbd>⌘K</kbd></button>
       <button class="updbtn" id="upd" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9M8 11l4-4 4 4"/></svg><span aria-hidden="true">Update available</span></button>
       <span class="pill" id="live" role="status"><span class="d"></span>Connecting</span>
+      <button class="iconbtn v2-hdr-ico" id="v2EditLayoutBtn" type="button" data-v2-hdr-edit="1" aria-pressed="false" aria-label="Edit layout" title="Edit layout"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17h7M17.5 14v7"/></svg></button>
+      <button class="iconbtn v2-hdr-ico" id="v2CustomizeBtn" type="button" data-v2-customize="1" aria-label="Customize widgets" title="Customize widgets"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="var(--card)"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="var(--card)"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="10" cy="17" r="2.2" fill="var(--card)"/></svg></button>
       <button class="iconbtn" id="redact" aria-pressed="false" aria-label="Hide sensitive details" title="Hide sensitive details (for screenshots)"><svg class="eye-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg></button>
       <button class="iconbtn" id="theme" aria-label="Switch theme" title="Switch light or dark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>
     </div>
   </header>
 
   <div class="body">
-    <nav class="rail" aria-label="Sections">
-      <button data-view="dash" data-tip="Dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16 8M7.5 15a5 5 0 0 1 8.5-5"/></svg><span aria-hidden="true">Home</span></button>
-      <button data-view="ins" data-tip="Insights" aria-label="Insights"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span aria-hidden="true">Insights</span></button>
-      <button data-view="map" data-tip="Where your data goes" aria-label="Where your data goes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg><span aria-hidden="true">Map</span></button>
-      <button data-view="topo" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
-      <button data-view="radios" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
-      <button data-view="aps" data-tip="Access Points" aria-label="Access Points"><svg viewBox="0 0 24 24"><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 17h.01M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/></svg><span aria-hidden="true">Access points</span></button>
-      <button data-view="clients" data-tip="Client Devices" aria-label="Client Devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
-      <button data-view="vpn" data-tip="Virtual Private Network" aria-label="Virtual Private Network"><svg viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 8.2 7 9.8 4.1-1.6 7-5.4 7-9.8V5.8L12 3Z"/></svg><span aria-hidden="true">VPN</span></button>
-      <button data-view="flows" data-tip="Live Connections" aria-label="Live Connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
-      <button data-view="perf" data-tip="Performance" aria-label="Performance"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/></svg><span aria-hidden="true">Performance</span></button>
-      <button data-view="logs" data-tip="Usage" aria-label="Usage"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
-      <div class="sp"></div>
-      <button data-view="settings" data-tip="Settings" aria-label="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.25 2h3.5l.48 2.47 1.52.63 2.08-1.41 2.48 2.48-1.41 2.08.63 1.52L22 10.25v3.5l-2.47.48-.63 1.52 1.41 2.08-2.48 2.48-2.08-1.41-1.52.63L13.75 22h-3.5l-.48-2.47-1.52-.63-2.08 1.41-2.48-2.48 1.41-2.08-.63-1.52L2 13.75v-3.5l2.47-.48.63-1.52-1.41-2.08 2.48-2.48L8.25 5.1l1.52-.63Z"/><circle cx="12" cy="12" r="3.4"/></svg><span aria-hidden="true">Settings</span></button>
-      <button class="more" id="navMore" aria-expanded="false" aria-label="More sections"><svg class="settingsGlyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M10.25 2h3.5l.48 2.47 1.52.63 2.08-1.41 2.48 2.48-1.41 2.08.63 1.52L22 10.25v3.5l-2.47.48-.63 1.52 1.41 2.08-2.48 2.48-2.08-1.41-1.52.63L13.75 22h-3.5l-.48-2.47-1.52-.63-2.08 1.41-2.48-2.48 1.41-2.08-.63-1.52L2 13.75v-3.5l2.47-.48.63-1.52-1.41-2.08 2.48-2.48L8.25 5.1l1.52-.63Z"/><circle cx="12" cy="12" r="3.4"/></svg><svg class="moreGlyph" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span aria-hidden="true">More</span></button>
+    <nav class="rail v2-dock" aria-label="Primary navigation">
+      <button type="button" data-dock="overview" data-view="dash" aria-label="Dashboard" data-tip="Dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Dashboard</span></button>
+      <button type="button" data-dock="activity" data-view="ins" aria-label="Activity" data-tip="Activity"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Activity</span></button>
+      <button type="button" data-dock="devices" data-view="clients" aria-label="Devices" data-tip="Devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><em class="v2-rail-cnt" id="v2RailDevCnt" hidden></em><span>Devices</span></button>
+      <button type="button" data-dock="network" data-view="wifimgmt" aria-label="Network" data-tip="Network"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01M2 8.8a15 15 0 0 1 20 0"/></svg><span>Network</span></button>
+      <button type="button" data-dock="tools" data-view="tools" aria-label="Tools" data-tip="Tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span>Tools</span></button>
+      <button type="button" data-dock="system" data-view="settings" aria-label="System" data-tip="System"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l-2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>System</span></button>
+      <button class="more" id="navMore" hidden aria-hidden="true" aria-expanded="false" aria-label="More sections"><span aria-hidden="true">More</span></button>
+      <div class="dock-ver">v2.0</div>
     </nav>
 
     <main id="main">
+      <nav class="v2-subnav" id="v2Subnav" aria-label="Section tabs" hidden></nav>
       <div class="nv hbanner" id="hBanner" hidden></div>
-      <!-- HOME: full width. Left column (router, health, ad blocker), wide main area -->
       <section class="view nv" id="v-dash" aria-label="Dashboard">
-        <div class="lk-pghd"><div class="pgt"><h1>Dashboard</h1></div></div>
+        <div id="v2DashTop"></div>
+        <div class="lk-pghd" hidden><div class="pgt"><h1>Dashboard</h1></div></div>
         <div class="fw lr hv2">
         <div class="side">
           <div class="card2" id="cardR">
@@ -552,7 +552,7 @@ dialog::backdrop{background:var(--shade)}
             <p class="note" id="hFoot" style="margin:0"></p>
           </div>
           <div class="card2" id="cardH">
-            <div class="th"><h2 id="rH2">Router health</h2><div class="r"><button class="btn2 ghost" data-go="perf" aria-label="Open Performance: what uses the processor and memory">Performance</button></div></div>
+            <div class="th"><h2 id="rH2">Router health</h2><div class="r"><button class="btn2 ghost" data-v2tool="processes" aria-label="Open Processor &amp; Memory">Processor</button></div></div>
             <div id="rWarn" style="display:grid; gap:var(--s2)" hidden></div>
             <div class="duo" id="rDuo"></div>
             <div class="hb2" id="rBars"></div>
@@ -587,7 +587,7 @@ dialog::backdrop{background:var(--shade)}
             <div class="plot" id="cPlot"><canvas id="cCv" tabindex="0" role="img"></canvas></div>
           </div>
           <div class="card2" id="cardDiag" style="margin:0;display:flex;flex-direction:column;">
-            <div class="th"><h2>Link &amp; Latency Health</h2><span class="note" id="dgNote"></span><div class="r" style="display:flex;align-items:center;gap:8px;"><span id="dgBadge"></span><button class="btn2 ghost" data-go="perf">Details</button></div></div>
+            <div class="th"><h2>Link &amp; Latency Health</h2><span class="note" id="dgNote"></span><div class="r" style="display:flex;align-items:center;gap:8px;"><span id="dgBadge"></span><button class="btn2 ghost" data-v2tool="diagnostics">Details</button></div></div>
             <div id="dgBody" style="flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:0;"></div>
           </div>
           </div>
@@ -700,25 +700,32 @@ dialog::backdrop{background:var(--shade)}
         <div class="lk-pghd"><div class="pgt"><h1>Client Devices</h1></div></div>
         <div class="pane list">
           <div class="dirbar">
-            <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search name, IP, MAC…" aria-label="Search devices"></label>
-            <span class="dim small" id="clistCount"></span>
-            <span class="grow"></span>
-            <div class="fwrap">
-              <button class="btn" id="fToggle" type="button" aria-expanded="false" aria-controls="fpane">Filters<span class="fbadge" id="fBadge" hidden></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-              <div class="filters" id="fpane">
-                <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset" type="button">Reset</button><button class="btn" id="fDone" type="button">Done</button></span></div>
-                <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
-                <div class="fgroup" hidden><h4>Network</h4><div id="fNet"></div></div>
-                <div class="fgroup" hidden><h4>Access point</h4><div id="fAp"></div></div>
-                <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
-                <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
+            <div class="v2-dev-tb-grp" data-wid="dev_toolbar" data-widget-key="dev_toolbar" data-wlbl="Search & Sort Toolbar">
+              <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search name, IP, MAC…" aria-label="Search devices"></label>
+              <span class="dim small" id="clistCount"></span>
+              <div class="fwrap">
+                <button class="btn" id="fToggle" type="button" aria-expanded="false" aria-controls="fpane">Filters<span class="fbadge" id="fBadge" hidden></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+                <div class="filters" id="fpane">
+                  <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset" type="button">Reset</button><button class="btn" id="fDone" type="button">Done</button></span></div>
+                  <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
+                  <div class="fgroup" hidden><h4>Network</h4><div id="fNet"></div></div>
+                  <div class="fgroup" hidden><h4>Access point</h4><div id="fAp"></div></div>
+                  <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
+                  <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
+                </div>
               </div>
+              <select class="field" id="cSort" aria-label="Sort devices"><option value="traffic">Sort: Most traffic</option><option value="name">Sort: Name A–Z</option><option value="seen">Sort: Last seen</option></select>
+              <span class="nv" style="display:contents"><button class="icbtn" id="cMore" data-menu="clientsmore" aria-label="Device list options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></span>
             </div>
-            <select class="field" id="cSort" aria-label="Sort devices"><option value="traffic">Sort: Most traffic</option><option value="name">Sort: Name A–Z</option><option value="seen">Sort: Last seen</option></select>
-            <span class="nv" style="display:contents"><button class="icbtn" id="cMore" data-menu="clientsmore" aria-label="Device list options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></span>
+            <div class="v2-dev-stats" id="v2DevStats" data-wid="dev_kpi" data-widget-key="dev_kpi" data-wlbl="KPI Strip (Online/Blocked/Offline)" role="tablist" aria-label="Filter devices by status">
+              <button type="button" class="v2-dev-stat on" data-v2-devfilter="online"><i class="v2-dot g"></i><span>Online</span><b id="v2CntOn">0</b></button>
+              <button type="button" class="v2-dev-stat blk" data-v2-devfilter="blocked"><i class="v2-dot r"></i><span>Blocked</span><b id="v2CntBlk">0</b></button>
+              <button type="button" class="v2-dev-stat off" data-v2-devfilter="offline"><i class="v2-dot z"></i><span>Offline</span><b id="v2CntOff">0</b></button>
+              <button type="button" class="v2-dev-stat all active" data-v2-devfilter="all"><i class="v2-dot b"></i><span>All</span><b id="v2CntAll">0</b></button>
+            </div>
           </div>
-          <div class="clist-hd" aria-hidden="true"><span>Device</span><span>Connection &amp; Signal</span><span class="r">Ping</span><span class="r">Live Speed</span><span class="r">Data Today</span><span></span></div>
-          <ul class="clist" id="clist" role="listbox" aria-label="Devices"></ul>
+          <div class="clist-hd" aria-hidden="true"><span>Device</span><span>Status &amp; Connection</span><span class="r">Ping</span><span class="r">Live Speed</span><span class="r">Data Today</span><span class="r">Actions</span><span></span></div>
+          <ul class="clist" id="clist" data-wid="dev_list" data-widget-key="dev_list" data-wlbl="Device List" role="listbox" aria-label="Devices"></ul>
           <div class="deviceempty" id="cEmpty" hidden></div>
         </div>
         <div class="detail" id="detail"></div>
@@ -726,24 +733,40 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- TOPOLOGY -->
       <section class="view" id="v-topo" aria-label="Topology">
-        <div class="lk-pghd"><div class="pgt"><h1>Topology</h1></div>
-          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx" id="legW" hidden><i class="sw-w"></i>Wired</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
-        <div class="card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><g id="topoL"></g><g id="topoN"></g></svg></div>
+        <div class="lk-pghd v2-topo-hd">
+          <div class="pgt"><h1>Topology</h1><div class="v2-topo-meta" id="topoMeta"></div></div>
+          <div class="v2-topo-leg" aria-label="Connection legend">
+            <span class="chipx"><i class="sw-5g"></i>5 GHz</span>
+            <span class="chipx"><i class="sw-24g"></i>2.4 GHz</span>
+            <span class="chipx" id="legW" hidden><i class="sw-w"></i>Wired</span>
+            <span class="v2-topo-speed-leg" aria-label="Flow speed scale">
+              <span class="lbl">Flow</span>
+              <span class="sp-sw idle" title="Idle (< 5 Kbps)"><i></i>Idle</span>
+              <span class="sp-sw slow" title="Slow (5–200 Kbps)"><i></i>Slow</span>
+              <span class="sp-sw med" title="Med (0.2–2 Mbps)"><i></i>Med</span>
+              <span class="sp-sw fast" title="Fast (2–20 Mbps)"><i></i>Fast</span>
+              <span class="sp-sw heavy" title="Heavy (> 20 Mbps)"><i></i>Heavy</span>
+            </span>
+          </div>
+        </div>
+        <div class="card v2-topo-card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><defs><filter id="v2TopoSh" x="-12%" y="-18%" width="124%" height="148%"><feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0f172a" flood-opacity="0.09"/></filter></defs><g id="topoL"></g><g id="topoN"></g></svg></div>
       </section>
 
       <!-- RADIOS -->
       <section class="view nv" id="v-radios" aria-label="Wi-Fi">
-        <div class="lk-pghd"><div class="pgt"><h1>Wi-Fi</h1></div></div>
-        <div class="col fw">
+        <div id="v2WifiMgmtBody" style="display:grid;gap:14px;margin-bottom:14px;"></div>
+        <div class="col fw v2-bento-zone" data-bento-page="wifi">
         <div id="rBands"></div>
-        <div class="card2 a-cov" id="rCov"></div>
+        <div class="card2 a-cov" id="rCov" data-widget-key="wifi_cov" style="--v2-span:12"></div>
         <div class="card2 a-aps" id="rAps" hidden></div>
         <div class="card2 a-roam" id="rRoam" hidden></div>
-        <div class="card2 a-dev">
+        <div class="card2 a-dev" data-widget-key="wifi_devs" style="--v2-span:12">
           <div class="th"><h2>Devices on Wi-Fi</h2><div class="chips" id="rChips" role="group" aria-label="Band"></div></div>
           <div class="dtab" id="rDevs"></div>
         </div>
-      </div></section>
+      </div>
+        <div id="v2WifiTuneBody" hidden></div>
+      </section>
 
       <!-- ACCESS POINTS (aps.js): the list, and each one's page -->
       <section class="view nv" id="v-aps" aria-label="Access Points">
@@ -751,8 +774,7 @@ dialog::backdrop{background:var(--shade)}
         <div class="fw" id="apPage"></div></section>
 
       <!-- VPN (vpn.js): the connections, their devices, and adding one -->
-      <section class="view nv" id="v-vpn" aria-label="Virtual Private Network">
-        <div class="lk-pghd"><div class="pgt"><h1>Virtual Private Network</h1></div></div>
+      <section class="view nv" id="v-vpn" aria-label="VPN">
         <div class="fw" id="vpnPage"></div></section>
 
       <!-- FLOWS -->
@@ -762,7 +784,7 @@ dialog::backdrop{background:var(--shade)}
           <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="flowQ" type="search" placeholder="Search" aria-label="Search connections" autocomplete="off" spellcheck="false"></label>
           <select class="field" id="flowProto" aria-label="Protocol"><option value="">All protocols</option></select>
         </div>
-        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Protocol</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
+        <div class="card tblwrap v2-tbl-scroll" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Protocol</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
       </section>
 
       <!-- LOGS -->
@@ -796,6 +818,14 @@ dialog::backdrop{background:var(--shade)}
         </div>
       </div></section>
 
+      <!-- NEW v2 NETWORK & SYSTEM VIEWS -->
+      <section class="view nv" id="v-wifimgmt" aria-label="Wi-Fi and Repeater"><div id="v2WifiMgmtAlt" style="display:grid;gap:14px;"></div></section>
+      <section class="view nv" id="v-lan" aria-label="LAN and DHCP"><div id="v2LanBody" style="display:grid;gap:14px;"></div></section>
+      <section class="view nv" id="v-firewall" aria-label="Firewall"><div id="v2FirewallBody" style="display:grid;gap:14px;"></div></section>
+      <section class="view nv" id="v-storage" aria-label="Storage and Swap"><div id="v2StorageBody" style="display:grid;gap:14px;"></div></section>
+      <section class="view nv" id="v-backup" aria-label="Backup and Reboot"><div id="v2BackupBody" style="display:grid;gap:14px;"></div></section>
+      <section class="view nv" id="v-tools" aria-label="Network and System Tools"><div id="v2ToolsBody" style="display:grid;gap:14px;"></div></section>
+
       <!-- SETTINGS -->
       <section class="view nv" id="v-sync" aria-label="Cloud Sync">
         <div class="lk-pghd"><div class="pgt"><h1>Cloud Sync</h1></div></div>
@@ -819,12 +849,13 @@ dialog::backdrop{background:var(--shade)}
           <a href="settings" id="sBack"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>Settings</a>
           <h1 id="sTitle" tabindex="-1"></h1>
           <div class="scol" data-section="network" hidden>
-            <div class="card2">
-              <div class="th"><h2>Internet</h2></div>
-              <div class="kv ctl">
-                <div><span class="k">Interfaces</span><span class="v"><a class="btn2 ghost" href="setup.html#step=interfaces">Change</a></span></div>
-              </div>
+            <div class="card2" id="sDnsCard">
+              <div class="th"><h2>DNS &amp; Network Links</h2></div>
               <div class="kv" id="sDns"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px;margin-top:8px;border-top:1px solid var(--hair,var(--line));">
+                <button type="button" class="btn" data-v2nav="wifimgmt">Wi-Fi &amp; Repeater</button>
+                <button type="button" class="btn" data-v2nav="lan">LAN &amp; DHCP</button>
+              </div>
             </div>
             <div class="card2 grow" id="sAps">
               <div class="th"><h2>Access Points</h2><span class="note" id="aNote"></span></div>
@@ -910,15 +941,33 @@ dialog::backdrop{background:var(--shade)}
             <div class="card2 grow" id="sBlk">
               <div class="th"><h2>Blocked Devices</h2><span class="note" id="bNote"></span></div>
               <ul class="rows" id="bList"></ul>
-              <div class="nod" id="bNone" hidden>No devices are blocked. Block one from its page in Devices.</div>
+              <div class="nod" id="bNone" hidden>No devices are fully paused / internet-blocked. Block one from its page in Devices.</div>
+              <div id="v2AppBlkDevsNote" class="small muted" style="margin-top:8px;" hidden></div>
             </div>
           </div>
           <div class="scol" data-section="access" hidden>
-            <div class="card2">
+            <div class="card2" id="sDashAuth">
               <div class="th"><h2>Dashboard</h2></div>
-              <div class="kv ctl">
-                <div><span class="k">Password &amp; Privacy</span><span class="v"><a class="btn2 ghost" href="setup.html#step=privacy">Change</a></span></div>
-              </div>
+              <form id="v2PwForm" class="v2-pw-form" autocomplete="off">
+                <div class="v2-pw-row1">
+                  <label class="small muted"><span class="v2-pw-lbl">Current password <span class="dim">(optional)</span></span>
+                    <div class="v2-pw-inwrap">
+                      <input type="password" id="v2PwCur" class="field" placeholder="Verify current password" autocomplete="current-password">
+                      <button type="button" class="btn v2-pw-show" id="v2PwShow">Show</button>
+                    </div>
+                  </label>
+                </div>
+                <div class="v2-pw-grid v2-pw-row2">
+                  <label class="small muted"><span class="v2-pw-lbl">New password <span class="dim">(10+ chars)</span></span><input type="password" id="v2PwNew" class="field" placeholder="New dashboard password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
+                  <label class="small muted"><span class="v2-pw-lbl">Confirm new password</span><input type="password" id="v2PwConf" class="field" placeholder="Re-enter new password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
+                </div>
+                <div class="v2-pw-acts">
+                  <button type="submit" class="btn pri" id="v2PwSave">Save Password</button>
+                  <span class="grow"></span>
+                  <button type="button" class="btn2 ghost small" data-copy-txt="lookout key" title="Copies CLI command to view/reset access key via SSH">Forgot password? Reset via SSH</button>
+                </div>
+                <div id="v2PwMsg" class="small" role="status" aria-live="polite"></div>
+              </form>
             </div>
             <div class="card2" id="sRemoteC">
               <div class="th"><h2>Remote Access</h2><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
@@ -978,7 +1027,7 @@ dialog::backdrop{background:var(--shade)}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="keybox" id="keybox" role="dialog" aria-modal="true" aria-labelledby="keyT" hidden>
   <form class="card pad keycard" id="keyform">
-    <div class="logo big" role="img" aria-label="Lookout Mxv"><span class="l-nm">Lookout Mxv</span></div>
+    <div class="logo big lk-mxv-logo" role="img" aria-label="Lookout-Mxv"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1B4ED8"/><circle cx="16" cy="16" r="8" fill="none" stroke="#fff" stroke-width="2.2" opacity=".92"/><circle cx="16" cy="16" r="3" fill="#fff"/><path d="M16 16l6.2-6.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg><span class="l-nm">Lookout-Mxv</span></div>
     <h2 id="keyT" style="text-align:center">Enter access key</h2>
     <p class="kwho" id="keyWho" hidden></p>
     <p class="muted small">Run <code>lookout key</code> on the router to see it (or read the file <code>key</code> in Lookout Mxv's data folder). With LuCI, <b>Status → lookout</b> signs you in without the key. You only need it once per browser.</p>
@@ -1045,21 +1094,22 @@ dialog::backdrop{background:var(--shade)}
 <script src="model.js"></script>
 <script src="device-rules.js"></script>
 <script src="identity.js"></script>
+<script src="v2.js"></script>
 <script src="app.js"></script>
 <script src="insights.js"></script>
 <!-- view-only and background assets: loaded on demand by app.js; stage.sh still stamps ?v=<hash> on each src/href -->
 <template id="lkLazy">
   <script data-bg="icons" src="icons.js"></script>
   <script data-bg="update" src="update.js"></script>
-  <link href="perf.css" data-for="perf" rel="stylesheet">
+  <link href="perf.css" data-for="perf tools" rel="stylesheet">
   <link href="vpn.css" data-for="vpn clients" rel="stylesheet">
   <script data-for="aps" src="aps.js"></script>
   <script data-for="vpn" src="vpn.js"></script>
   <script data-for="map" src="world.js"></script>
   <script data-for="map" src="map.js"></script>
-  <script data-for="wifi radios" src="wifi.js"></script>
+  <script data-for="wifi radios wifimgmt" src="wifi.js"></script>
   <script data-for="channels" src="channels.js"></script>
-  <script data-for="perf" src="perf.js"></script>
+  <script data-for="perf tools" src="perf.js"></script>
   <script data-for="sync" src="sync.js"></script>
   <script data-for="remote settings" src="remote.js"></script>
 </template>

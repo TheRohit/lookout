@@ -109,7 +109,7 @@ local function ip4(v)
 end
 M.ip4 = ip4
 
-function M.slot(id) return type(id) == "string" and tonumber(id:match("^c([1-4])$")) or nil end
+function M.slot(id) return type(id) == "string" and tonumber((id:match("^c([1-4])$"))) or nil end
 
 ------------------------------------------------------------------ what is stored
 function M.conns(st)

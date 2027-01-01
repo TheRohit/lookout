@@ -43,7 +43,7 @@ define Package/lookout
   CATEGORY:=Network
   SUBMENU:=Web Servers/Proxies
   TITLE:=Network dashboard that runs on the router
-  URL:=https://github.com/TheRohit/lookout
+  URL:=https://github.com/rvcool5/Lookout-Mxv
   PKGARCH:=all
   DEPENDS:=+lua +luci-lib-jsonc +luci-lib-nixio +libubus-lua +iw
   USERID:=lookout=383:lookout=383
@@ -93,6 +93,10 @@ endef
 define Package/lookout/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+if [ -x /etc/init.d/lookout-prep ]; then
+	/etc/init.d/lookout-prep enable >/dev/null 2>&1 || true
+	/etc/init.d/lookout-prep start >/dev/null 2>&1 || true
+fi
 [ "$${PKG_UPGRADE:-0}" = 1 ] && /etc/init.d/lookout restart >/dev/null 2>&1
 exit 0
 endef
@@ -106,6 +110,9 @@ define Package/lookout/prerm
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/lookout stop >/dev/null 2>&1
 [ "$${PKG_UPGRADE:-0}" = 1 ] && exit 0
+if [ -x /etc/init.d/lookout-prep ]; then
+	/etc/init.d/lookout-prep disable >/dev/null 2>&1 || true
+fi
 /usr/lib/lookout/cli.lua _uninstall 2>/dev/null || true
 exit 0
 endef

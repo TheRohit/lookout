@@ -38,7 +38,7 @@ local L, cfg, LAN4, F, MEASURE
 local fby_src, src_dev, seen_count, had_prev_flag, lastscan = {}, {}, 0, false, nil
 local sweep_after
 local fresh_at = {}                                               -- dev -> { [rk] = ts }
-local resume, baseline, erased = {}, {}, {}
+local resume, baseline, erased, erased_at = {}, {}, {}, {}
 local PREV_TTL, SEEN_TTL = 120, 60                                -- survive transient /proc/net/nf_conntrack seq_file skips
 function M.init(L_)
   L, cfg = L_, L_.cfg; LAN4 = cfg.lan4 or "^192%.168%."; F = L.probes.flows
@@ -47,23 +47,34 @@ function M.init(L_)
   fby_src, src_dev, seen_count, had_prev_flag, lastscan = {}, {}, 0, false, nil
   sweep_after = nil
   fresh_at = {}
-  resume, baseline, erased = {}, {}, {}
+  resume, baseline, erased, erased_at = {}, {}, {}, {}
 end
 
 local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {}, dbytes = {}, appbytes = {}, urates = {} }
 M.ct = ct
 function M.resume(mac, erase)
+  mac = tostring(mac or ""):lower()
+  if mac == "" then return end
   resume[mac] = true
+  erased_at[mac] = sys.now()
   if erase then erased[mac] = true end
 end
 
 function M.erase(keys)
-  for _, k in ipairs({ "byip", "using", "dbytes", "appbytes", "urates", "dl" }) do
-    if ct[k] then for key in pairs(keys) do ct[k][key] = nil end end
+  local norm = {}
+  for key in pairs(keys or {}) do
+    norm[key] = true
+    if type(key) == "string" then norm[key:lower()] = true end
   end
-  for key in pairs(keys) do fresh_at[key] = nil end
+  for _, k in ipairs({ "byip", "using", "dbytes", "appbytes", "urates", "dl" }) do
+    if ct[k] then for key in pairs(norm) do ct[k][key] = nil end end
+  end
+  for key in pairs(norm) do
+    fresh_at[key] = nil
+    baseline[key] = nil
+  end
   for src, dev in pairs(src_dev) do
-    if keys[dev] then
+    if norm[dev] or norm[src] then
       local sflows = fby_src[src]
       if sflows then
         for _, sd in pairs(sflows) do
@@ -73,10 +84,11 @@ function M.erase(keys)
         end
         fby_src[src] = nil
       end
+      baseline[src] = nil
       src_dev[src] = nil
     end
   end
-  for i = #ct.feed, 1, -1 do if keys[ct.feed[i][2]] then tremove(ct.feed, i) end end
+  for i = #ct.feed, 1, -1 do if norm[ct.feed[i][2]] then tremove(ct.feed, i) end end
 end
 
 local TOP_FLOWS = 20
@@ -154,14 +166,19 @@ local function ctscan(v6map)
       end
       local dctx = devctx[dev]
       if not dctx then
-        local mac = LANS_mac(L, dev) or false
-        dctx = {
-          dev = dev,
-          mac = mac or nil,
-          priv = (privacy and mac and privacy[mac]) or false,
-          resm = (mac and resume[mac]) or false,
-          eras = (mac and erased[mac]) or false,
-        }
+    local mac = LANS_mac(L, dev) or false
+    local ml = mac and tostring(mac):lower() or false
+    local tnow_chk = sys.now()
+    if ml and erased_at[ml] and (tnow_chk - erased_at[ml] > 10) then
+      resume[ml], erased[ml], erased_at[ml] = nil, nil, nil
+    end
+    dctx = {
+      dev = dev,
+      mac = ml or nil,
+      priv = (privacy and ml and privacy[ml]) or false,
+      resm = (ml and resume[ml]) or false,
+      eras = (ml and erased[ml]) or false,
+    }
         devctx[dev] = dctx
       end
       sc = { dctx, nil, has_base and base_src_map[src] or nil }
@@ -169,14 +186,15 @@ local function ctscan(v6map)
     elseif not sc then
       return
     end
-    local dc = dcache[dst]
+    local cname, is_local_name = dns_name(dst, sc[1].dev)
+    local dc = is_local_name and nil or dcache[dst]
     if dc == nil then
       if dst == lan_ip or v6map[dst] or smatch(dst, LAN4) or (lanip and lanip(dst))
          or (sbyte(dst, 1) > 57 and (smatch(dst, "^fe80") or smatch(dst, "^ff0") or smatch(dst, "^f[cd]%x%x:"))) then
         dcache[dst] = false
         return
       end
-      local name = dns_name(dst)
+      local name = cname
       if not name or name == dst then
         -- An unnamed address needs no classification. Share the map tuple
         -- directly or use a sentinel when destination mapping is disabled.
@@ -188,7 +206,7 @@ local function ctscan(v6map)
         local rk = app and ("a:" .. app) or ("s:" .. site)
         dc = { name, app, site, map and { dst, app or site, app }, media, rk }
       end
-      dcache[dst] = dc
+      if not is_local_name then dcache[dst] = dc end
     elseif not dc then
       return
     end
@@ -366,7 +384,15 @@ local function ctscan(v6map)
       on_flow(e.proto, e.src, e.sport, e.dst, e.dport, e.bytes_out, e.bytes_in)
     end)
   end
-  if not n then return end
+  if not n then
+    -- Even on a transient conntrack read failure, expire erase/resume flags after 10s
+    -- so a device can never stay permanently suppressed!
+    local tfail = sys.now()
+    for m, ts in pairs(erased_at) do
+      if tfail - ts > 10 then resume[m], erased[m], erased_at[m] = nil, nil, nil end
+    end
+    return
+  end
   for dev, dl in pairs(dls) do
     local used = devctx[dev].dn
     if #dl > 256 and used < #dl / 4 then
@@ -378,7 +404,7 @@ local function ctscan(v6map)
       for i = #dl, used + 1, -1 do dl[i] = nil end
     end
   end
-  baseline, resume, erased = offsets, {}, {}
+  baseline, resume, erased, erased_at = offsets, {}, {}, {}
   local tnow = sys.now()
   if had_prev then COV.flows(total, acct) end
   ct.dt = lastscan and (tnow - lastscan) or nil

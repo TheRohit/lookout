@@ -32,7 +32,7 @@ local sys = require "lookout.sys"
 local M = {}
 local function validate(action, args) return require("lookout.commands").validate(action, args) end
 
-M.MAX_BYTES = 16384    -- a request larger than this is not read (a setup draft is the largest)
+M.MAX_BYTES = 65536    -- a request larger than this is not read (multi-page ui-prefs can exceed 16 KB)
 M.MAX_AGE_S = 120      -- a request older than this is dropped unexecuted (the user has given up)
 M.PER_TICK = 16        -- requests handled per collector cycle; the rest wait for the next one
 M.KEEP_S = 300         -- results are kept this long for the API to read

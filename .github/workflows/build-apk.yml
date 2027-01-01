@@ -6,7 +6,7 @@ on:
       tag:
         description: "Release tag to build and attach packages to"
         required: true
-        default: "v1.0.6"
+        default: "v2.0.0"
       update_dist:
         description: "Also update the dist branch for install.sh and in-app OTA updates"
         type: boolean

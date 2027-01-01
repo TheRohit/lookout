@@ -39,10 +39,10 @@ function M.parse_iw_stations(text)
       elseif k == "tx packets" then cur.tx_packets = tonumber(v)
       elseif k == "tx retries" then cur.tx_retries = tonumber(v)
       elseif k == "tx failed" then cur.tx_failed = tonumber(v)
-      elseif k == "signal" then cur.signal = tonumber(v:match("^(%-?%d+)"))
-      elseif k == "signal avg" then cur.signal_avg = tonumber(v:match("^(%-?%d+)"))
-      elseif k == "inactive time" then cur.inactive_ms = tonumber(v:match("(%d+)"))
-      elseif k == "connected time" then cur.connected_s = tonumber(v:match("(%d+)"))
+      elseif k == "signal" then cur.signal = tonumber((v:match("^(%-?%d+)")))
+      elseif k == "signal avg" then cur.signal_avg = tonumber((v:match("^(%-?%d+)")))
+      elseif k == "inactive time" then cur.inactive_ms = tonumber((v:match("(%d+)")))
+      elseif k == "connected time" then cur.connected_s = tonumber((v:match("(%d+)")))
       elseif k == "tx bitrate" then local r, s, n = U.parse_bitrate(v); cur.tx_rate = r; cur.standard = s or cur.standard; cur.nss = n or cur.nss
       elseif k == "rx bitrate" then local r, s, n = U.parse_bitrate(v); cur.rx_rate = r; cur.standard = cur.standard or s; cur.nss = cur.nss or n end
     end
@@ -55,8 +55,8 @@ function M.parse_iw_info(text)
   if type(text) ~= "string" or text == "" then return nil end
   local ch, mhz = text:match("channel (%d+) %((%d+) MHz%)")
   return { phy = (text:match("\n%s*wiphy (%d+)") and ("phy" .. text:match("\n%s*wiphy (%d+)"))) or nil,
-           channel = tonumber(ch), freq_mhz = tonumber(mhz), width_mhz = tonumber(text:match("width: (%d+) MHz")),
-           txpower_dbm = tonumber(text:match("txpower ([%-%d%.]+) dBm")), ssid = text:match("\n%s*ssid ([^\n]+)"),
+           channel = tonumber(ch), freq_mhz = tonumber(mhz), width_mhz = tonumber((text:match("width: (%d+) MHz"))),
+           txpower_dbm = tonumber((text:match("txpower ([%-%d%.]+) dBm"))), ssid = text:match("\n%s*ssid ([^\n]+)"),
            type = text:match("\n%s*type (%S+)") }
 end
 

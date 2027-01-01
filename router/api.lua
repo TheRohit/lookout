@@ -909,6 +909,80 @@ local OPS = {
   -- ... or let a tunnel already on the router, or a Tailscale exit node, carry chosen devices
   vpn_adopt = { method = "POST", action = "vpn_adopt" },
   vpn = { method = "GET", why = "GET", run = vpn_view }, vpn_plan = { method = "POST", run = vpn_plan },
+  -- Lookout-Mxv v2.0.0-alpha2 portal endpoints
+  ui_prefs = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").ui_prefs_get()) end },
+  v2_ui_prefs_save = { method = "POST", action = "v2_ui_prefs_save", args = function(req) return { prefs = req.body } end },
+  speedtest = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").speedtest_get(cfg)) end },
+  v2_speedtest_run = { method = "POST", action = "v2_speedtest_run" },
+  v2_metrics = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").system_metrics(cfg)) end },
+  v2_map_preview = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").map_preview(cfg)) end },
+  storage_info = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").storage_info()) end },
+  v2_storage_cleanup = { method = "POST", action = "v2_storage_cleanup" },
+  wifi_ifaces = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").wifi_iface_list()) end },
+  v2_wifi_save = { method = "POST", action = "v2_wifi_save" },
+  v2_wifi_toggle = { method = "POST", action = "v2_wifi_toggle" },
+  v2_wifi_del = { method = "POST", action = "v2_wifi_del" },
+  v2_wifi_scan = { method = "POST", action = "v2_wifi_scan" },
+  v2_wifi_uplink = { method = "POST", action = "v2_wifi_uplink" },
+  v2_lan = { method = "GET", action = "v2_lan", args = function() return {} end },
+  v2_lan_save = { method = "POST", action = "v2_lan_save" },
+  v2_lan_lease_del = { method = "POST", action = "v2_lan_lease_del" },
+  v2_firewall = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").firewall_get()) end },
+  v2_fw_offload = { method = "POST", action = "v2_fw_offload" },
+  v2_fw_fwd_del = { method = "POST", action = "v2_fw_fwd_del" },
+  v2_sys_info = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").system_info_get()) end },
+  v2_sys_tz_save = { method = "POST", action = "v2_sys_tz_save" },
+  v2_quick = { method = "POST", action = "v2_quick" },
+  device_blocks = { method = "GET", action = "v2_device_blocks", args = function() return {} end },
+  v2_app_block = { method = "POST", action = "v2_app_block" },
+  dhcp_static = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").dhcp_static_macs()) end },
+  v2_static_ip = { method = "POST", action = "v2_static_ip" },
+  v2_wol = { method = "POST", action = "v2_wol" },
+  v2_portfwd = { method = "POST", action = "v2_portfwd" },
+  v2_guest_create = { method = "POST", action = "v2_guest_create" },
+  v2_radio_set = { method = "POST", action = "v2_radio_set" },
+  v2_ssh = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").ssh_get()) end },
+  v2_ssh_save = { method = "POST", action = "v2_ssh_save" },
+  v2_led = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").led_get()) end },
+  v2_led_save = { method = "POST", action = "v2_led_save" },
+  v2_syslog = { method = "GET", action = "v2_syslog", args = function(req) return { lines = tonumber(req.q("lines")) or 200 } end },
+  v2_cron = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").cron_get()) end },
+  v2_services = { method = "GET", why = "GET", run = function() return res("200 OK", require("lookout.v2").services_get()) end },
+  v2_service_act = { method = "POST", action = "v2_service_act" },
+  v2_restart_svc = { method = "POST", action = "v2_restart_svc" },
+  v2_routes = { method = "GET", action = "v2_routes", args = function() return {} end },
+  v2_procs = { method = "GET", action = "v2_procs", args = function() return {} end },
+  v2_diag = { method = "POST", action = "v2_diag" },
+  v2_opkg = { method = "GET", why = "GET", run = function(req) return res("200 OK", require("lookout.v2").opkg_list(req.q("mode"), req.q("q"))) end },
+  v2_opkg_update = { method = "POST", action = "v2_opkg_update" },
+  v2_opkg_act = { method = "POST", action = "v2_opkg_act" },
+  v2_cron_set = { method = "POST", action = "v2_cron_set" },
+  v2_dev_live_cap = { method = "POST", action = "v2_dev_live_cap" },
+  v2_diag_probe = { method = "GET", action = "v2_diag_probe", args = function() return {} end },
+  v2_storage_pref_save = { method = "POST", action = "v2_storage_pref_save" },
+  v2_backup_restore = { method = "POST", action = "v2_backup_restore" },
+  v2_uplink_del = { method = "POST", action = "v2_uplink_del" },
+  v2_strict_blocking = { method = "POST", action = "v2_strict_blocking" },
+  v2_ifaces_roles = { method = "GET", action = "v2_ifaces_roles", args = function() return {} end },
+  v2_ifaces_roles_save = { method = "POST", action = "v2_ifaces_roles_save" },
+  v2_password_change = { method = "POST", why = "POST", run = function(req)
+    local st, body = D.dispatch("v2_password_change", req.body)
+    local r = res(st, body)
+    if st == "200 OK" and type(body) == "table" and body.ok and type(req.body) == "table" and type(req.body.new_password) == "string" then
+      KEY_CACHE.val = nil
+      r.cookies = { key_cookie(req, req.body.new_password, 31536000) }
+    end
+    return r
+  end },
+  v2_interfaces = { method = "GET", action = "v2_interfaces", args = function() return {} end },
+  v2_backup = { method = "GET", why = "GET", run = function()
+    local tmp = RUN .. "/lookout-backup.tar.gz"
+    sys.exec("tar czf " .. tmp .. " /etc/config/lookout /etc/lookout /etc/config/wireless /etc/config/network /etc/config/dhcp /etc/config/firewall 2>/dev/null || true")
+    local b = readf(tmp)
+    sys.remove(tmp)
+    if not b then return res("500 Internal Server Error", { error = "backup_failed" }) end
+    return res("200 OK", b, { ctype = "application/gzip", headers = { ["Content-Disposition"] = 'attachment; filename="lookout-mxv-backup.tar.gz"' } })
+  end },
 }
 
 ------------------------------------------------------------------ routes

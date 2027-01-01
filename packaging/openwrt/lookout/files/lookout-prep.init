@@ -1,0 +1,59 @@
+#!/bin/sh /etc/rc.common
+# lookout-prep: ensure /tmp/lookout and dns.log exist BEFORE dnsmasq starts (START=19).
+# Eliminates boot-time "cannot open log /tmp/lookout/dns.log" errors.
+START=15
+
+start() {
+	local run_dir
+	config_load lookout 2>/dev/null || true
+	config_get run_dir main run_dir /tmp/lookout 2>/dev/null || run_dir=/tmp/lookout
+	[ -n "$run_dir" ] || run_dir=/tmp/lookout
+	mkdir -p "$run_dir" /tmp/dnsmasq.d
+	chmod 0755 "$run_dir"
+	local created=0
+	if [ ! -e "$run_dir/dns.log" ]; then
+		: > "$run_dir/dns.log"
+		created=1
+	fi
+	if id dnsmasq >/dev/null 2>&1; then
+		chown dnsmasq:root "$run_dir/dns.log" 2>/dev/null || chown dnsmasq "$run_dir/dns.log" 2>/dev/null || true
+		chmod 0664 "$run_dir/dns.log" 2>/dev/null || true
+	else
+		chmod 0644 "$run_dir/dns.log" 2>/dev/null || true
+	fi
+	# Only restart dnsmasq when we created a brand-new dns.log while dnsmasq was already running
+	# OR when any running dnsmasq process holds a detached/deleted fd for dns.log.
+	# Do NOT mask failure with kill -USR2 (ujail parent/child PIDs make USR2 return 0 without reopening).
+	local need_restart=0
+	if [ "$created" = "1" ] && pidof dnsmasq >/dev/null 2>&1; then
+		need_restart=1
+	elif pidof dnsmasq >/dev/null 2>&1; then
+		local log_ino=""
+		log_ino=$(ls -i "$run_dir/dns.log" 2>/dev/null | awk '{print $1}' || echo "")
+		local p fd tgt fd_ino
+		for p in $(pidof dnsmasq 2>/dev/null); do
+			for fd in "/proc/$p/fd/"*; do
+				[ -e "$fd" ] || [ -L "$fd" ] || continue
+				tgt=$(readlink "$fd" 2>/dev/null || true)
+				case "$tgt" in
+					*"$run_dir/dns.log (deleted)"*|*"/dns.log (deleted)"*)
+						need_restart=1
+						break 2
+						;;
+					*"$run_dir/dns.log")
+						if [ -n "$log_ino" ]; then
+							fd_ino=$(ls -iL "$fd" 2>/dev/null | awk '{print $1}' || echo "")
+							if [ -n "$fd_ino" ] && [ "$fd_ino" != "$log_ino" ]; then
+								need_restart=1
+								break 2
+							fi
+						fi
+						;;
+				esac
+			done
+		done
+	fi
+	if [ "$need_restart" = "1" ]; then
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	fi
+}

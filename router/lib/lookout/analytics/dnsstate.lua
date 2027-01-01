@@ -31,32 +31,67 @@ function M.init(L_)
   activity = { last_query = sys.time(), rises = 0 }
 end
 
-local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, old = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {}, cn = nil, cnip = false,
+local dns = { off = 0, byip = {}, ip_owner = {}, byclient_ipdom = {}, tx = {}, ntx = 0, apps = {}, ip2dom = {}, old = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {}, cn = nil, cnip = false,
               -- apps that keep connections open in the background; they never count as time in apps
               sys = A.SYSTEM }
 M.dns = dns
 function M.erase(keys)
-  for key in pairs(keys) do dns.byip[key], dns.recent[key], dns.recentfg[key] = nil, nil, nil end
+  for key in pairs(keys) do
+    dns.byip[key], dns.ip_owner[key], dns.byclient_ipdom[key], dns.recent[key], dns.recentfg[key] = nil, nil, nil, nil, nil
+  end
   for dom, key in pairs(dns.lastq) do
     if keys[key] then dns.lastq[dom] = nil; dns.nlq = dns.nlq - 1 end
   end
 end
--- one dnsmasq answer line. An alias is logged as "reply www.x.com is <CNAME>" and the
--- addresses that follow belong to the name the device asked for, not to the CDN name at
--- the end of the chain (d123.cloudfront.net, x.l.google.com). Never let a system or
--- unknown name overwrite an address already known to belong to an app.
-function dns.put(d2, ans)
+
+local function tx_key(e)
+  if e and e.id and e.client and e.sport then
+    return tostring(e.id) .. "|" .. tostring(e.client) .. "|" .. tostring(e.sport)
+  end
+  return nil
+end
+
+local function tx_put(k, rec)
+  if not k then return end
+  if not dns.tx[k] then
+    dns.ntx = dns.ntx + 1
+    if dns.ntx > 256 then
+      local cut = (rec.ts or 0) - 30
+      for oldk, oldv in pairs(dns.tx) do
+        if not oldv or (oldv.ts or 0) < cut then dns.tx[oldk] = nil; dns.ntx = dns.ntx - 1 end
+      end
+      if dns.ntx > 384 then dns.tx = {}; dns.ntx = 0 end
+    end
+  end
+  dns.tx[k] = rec
+end
+
+-- Record one dnsmasq answer/cname line, scoped strictly by (txid, client_ip, src_port) when available.
+-- Never uses a shared global CNAME state across interleaved transactions or different clients!
+function dns.put(d2, ans, ev)
   d2 = d2:lower()
+  if ans == "NODATA" or ans == "NODATA-IPv4" or ans == "NODATA-IPv6" or ans == "NXDOMAIN" then return end
+  local tk = tx_key(ev)
+  local tx = tk and dns.tx[tk] or nil
+  local cip = ev and ev.client or (tx and tx.client) or nil
+  -- Skip HTTPS (type 65) / SVCB / PTR / TXT transactions so interleaved NODATA/HTTPS lines never clobber A/AAAA
+  if tx and (tx.qtype == "HTTPS" or tx.qtype == "SVCB" or tx.qtype == "PTR" or tx.qtype == "TXT") then return end
   if ans == "<CNAME>" then
-    if not dns.cn or dns.cnip then dns.cn = d2 end
-    dns.cnip = false
+    if tx and not tx.cname then tx.cname = d2 end
     return
   end
   local is6 = ans:find(":", 1, true) ~= nil
   if not is6 and not ans:match("^%d+%.%d+%.%d+%.%d+$") then return end
   if is6 then ans = full6(ans) end
-  local name = dns.cn or d2
-  dns.cnip = dns.cn ~= nil
+  local name = (tx and tx.cname) or d2
+  local tsec = (ev and ev.ts) or sys.time()
+  -- 1. Client-scoped ip -> domain map (prevents cross-client CDN/IP misattribution!)
+  if cip and cip ~= "" and cip ~= "127.0.0.1" and cip ~= "::1" and not cip:match("^127%.") then
+    local cm = dns.byclient_ipdom[cip]
+    if not cm then cm = {}; dns.byclient_ipdom[cip] = cm end
+    cm[ans] = { name = name, ts = tsec }
+  end
+  -- 2. Bounded global fallback map (never let a system/unknown name overwrite an app name)
   local ip2dom = dns.ip2dom
   local had = ip2dom[ans] or dns.old[ans]
   if had and had ~= name then
@@ -69,8 +104,19 @@ function dns.put(d2, ans)
     dns.old, dns.ip2dom, dns.ndom = ip2dom, {}, 0
   end
 end
-function dns.name(ip) local n = dns.ip2dom[ip]; if n then return n end
-  n = dns.old[ip]; if n then dns.ip2dom[ip] = n; dns.ndom = dns.ndom + 1 end; return n end
+
+function dns.name(ip, client_ip)
+  if client_ip then
+    local cm = dns.byclient_ipdom[client_ip]
+    local ent = cm and cm[ip]
+    if ent then
+      if (sys.time() - (ent.ts or 0)) <= 3600 then return ent.name end
+      cm[ip] = nil
+    end
+  end
+  local n = dns.ip2dom[ip]; if n then return n, false end
+  n = dns.old[ip]; if n then dns.ip2dom[ip] = n; dns.ndom = dns.ndom + 1 end; return n, false
+end
 
 -- one poll of the DNS probe (L.probes.dns: dns_p:poll() events, plan section 4)
 local function dnsread(live_, force)
@@ -113,20 +159,29 @@ local function dnsread(live_, force)
     if kind == "query" then
       if not tnow then tnow = now(); tsec = sys.time(); tfloor = floor(tnow) end
       activity.last_query, activity.rises, activity.since = tsec, 0, nil
-      dns.cn = nil
+      local tk = tx_key(e)
+      if tk then tx_put(tk, { qtype = e.qtype, qname = e.name, client = e.client, ts = tsec }) end
       local dom, ip = e.name, e.client
       -- a device that asks over IPv6 counts under its own key (its IPv4 address, or its MAC when
       -- it has none): lookoutd's L.v6key, on a router that reads every network it serves
       if k6 and ip and ip:find(":", 1, true) then ip = k6[full6(ip)] or ip end
-      if e.qtype == "A" and ip and dom ~= "localhost" then
-        today.dns = today.dns + 1
+      if e.qtype == "A" and ip and dom ~= "localhost" and ip ~= "127.0.0.1" and ip ~= "::1" and not ip:match("^127%.") then
         local key = v6nb and v6nb[e.client]
-        local mac = lans_mac(L, ip) or lans_mac(L, key) or (key and privacy and privacy[key] and key)
+        local raw_mac = lans_mac(L, ip) or lans_mac(L, key) or (key and privacy and privacy[tostring(key):lower()] and key)
+        local mac = raw_mac and tostring(raw_mac):lower() or nil
+        -- Guard against DHCP IP recycling: if an IP now belongs to a different MAC, wipe prior IP-keyed history!
+        if mac and dns.ip_owner[ip] and dns.ip_owner[ip] ~= mac then
+          dns.byip[ip], dns.byclient_ipdom[ip], dns.recent[ip], dns.recentfg[ip] = nil, nil, nil, nil
+        end
+        if mac then dns.ip_owner[ip] = mac end
         local private = privacy and mac and privacy[mac]
-        if lastq[dom] == nil then dns.nlq = dns.nlq + 1 end
-        lastq[dom] = not private and ip  -- who asked, for ad block counts
-        local app = appof(dom)
-        if not private then
+        if private then
+          if lastq[dom] ~= nil then lastq[dom] = nil; dns.nlq = math.max(0, dns.nlq - 1) end
+        else
+          today.dns = today.dns + 1
+          if lastq[dom] == nil then dns.nlq = dns.nlq + 1 end
+          lastq[dom] = ip  -- who asked, for ad block counts
+          local app = appof(dom)
           local t = byip[ip]
           if not t then t = {}; byip[ip] = t end
           t[dom] = (t[dom] or 0) + 1
@@ -147,11 +202,11 @@ local function dnsread(live_, force)
             end
             if app then dd.app[app] = (dd.app[app] or 0) + 1 end
           end
-        end
-        if app then
-          local da = Days.DAY.apps
-          da[app] = (da[app] or 0) + 1
-          d_apps[app] = (d_apps[app] or 0) + 1
+          if app then
+            local da = Days.DAY.apps
+            da[app] = (da[app] or 0) + 1
+            d_apps[app] = (d_apps[app] or 0) + 1
+          end
         end
       end
     elseif kind == "blocked" then  -- answered from the ad block list
@@ -162,11 +217,12 @@ local function dnsread(live_, force)
       if bk[bd] then bk[bd] = bk[bd] + 1 elseif (day.nblk or 0) < 300 then bk[bd] = 1; day.nblk = (day.nblk or 0) + 1 end
       local mac = lans_mac(L, lastq[bd] or "")
       if mac and not (privacy and privacy[mac]) then local dd = daydev(mac); dd.blk = (dd.blk or 0) + 1 end
+    elseif kind == "nodata" or kind == "nxdomain" then
+      -- Ignore NODATA/NXDOMAIN replies completely so they never touch ip -> domain maps or CNAME chains
     elseif kind == "answer" or kind == "cname" or kind == "failed" then
       if e.cached then today.cached = today.cached + 1 end
-      if kind == "failed" then today.fail = today.fail + 1 else dns.put(e.name, e.value) end
+      if kind == "failed" then today.fail = today.fail + 1 else dns.put(e.name, e.value, e) end
     else
-      dns.cn = nil
       if kind == "forwarded" then today.fwd = today.fwd + 1 end
     end
   end
@@ -209,7 +265,12 @@ local function dnsseed()
   local evs = D:seed()
   for i = 1, #evs do
     local e = evs[i]
-    if e.kind == "answer" or e.kind == "cname" or e.kind == "failed" then dns.put(e.name, e.value) else dns.cn = nil end
+    if e.kind == "query" then
+      local tk = tx_key(e)
+      if tk then tx_put(tk, { qtype = e.qtype, qname = e.name, client = e.client, ts = e.ts or sys.time() }) end
+    elseif e.kind == "answer" or e.kind == "cname" then
+      dns.put(e.name, e.value, e)
+    end
   end
 end
 

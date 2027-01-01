@@ -162,7 +162,7 @@ function P:radios()
         widths = require("lookout.probes.wifienv_iw").parse_phy_widths(self.phy_txt[p], bandstr(r.band))
       end
       out[#out + 1] = { id = r.ifname, band = bandstr(r.band), channel = r.channel,
-                        freq_mhz = tonumber(o:match("channel %d+ %((%d+) MHz")), width_mhz = r.width, widths_mhz = widths, txpower_dbm = r.txpower,
+                        freq_mhz = tonumber((o:match("channel %d+ %((%d+) MHz"))), width_mhz = r.width, widths_mhz = widths, txpower_dbm = r.txpower,
                         bss = { { ifname = r.ifname, ssid = r.ssid ~= "" and r.ssid or nil,
                                   bssid = o:match("addr (%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)"), segment = "lan" } } }
     end
@@ -200,7 +200,7 @@ function P:station(mac)
     local o = sh("iw dev " .. ifn .. " station get " .. mac)
     if smatch(o, "\n%s*signal:%s*(%-?%d+)") then
       local inf = sh("iw dev " .. ifn .. " info")
-      local mhz = tonumber(smatch(inf, "channel %d+ %((%d+) MHz") or "")
+      local mhz = tonumber((smatch(inf, "channel %d+ %((%d+) MHz")))
       local st = M.parse_stations({ ifname = ifn, ssid = smatch(inf, "ssid ([^\n]+)") }, "Station " .. mac .. "\n" .. sgsub(o, "^Station[^\n]*\n", ""), {})[mac]
       local e = station_of(st)
       e.band = U.band(mhz) or (self.cfg.wifi_band and self.cfg.wifi_band[ifn]) or nil

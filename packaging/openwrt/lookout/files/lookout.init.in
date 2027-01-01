@@ -90,6 +90,9 @@ start_service() {
 	procd_set_param stderr 1
 	procd_close_instance
 
+	# Rehydrate persisted Lookout-Mxv v2 global & per-device block rules on startup/reload
+	[ "$role" = feeder ] || (sleep 2 && LOOKOUT_BASE="$LOOKOUT_LIB" lua -e "package.path='$LOOKOUT_LIB/lib/?.lua;'..package.path; pcall(function() require('lookout.v2').reapply_blocks() end)" >/dev/null 2>&1) &
+
 	[ "$server" = own ] || return 0
 	local addrs
 	addrs=$(LOOKOUT_BASE="$LOOKOUT_LIB" lua "$LOOKOUT_LIB/cli.lua" _listen 2>/dev/null)

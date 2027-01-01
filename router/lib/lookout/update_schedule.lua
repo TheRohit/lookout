@@ -6,9 +6,11 @@ M.EVERY, M.RETRY = 21600, 3600          -- then every 6 hours; an hour after a f
 M.SANE = 1700000000                     -- a clock before this (no NTP yet) never checks
 
 function M.ver(s)
-  local a, b, c, d = tostring(s or ""):match("^%s*v?(%d+)%.(%d+)%.(%d+)%.?(%d*)%-?r?%d*%s*$")
+  local a, b, c, d, pre = tostring(s or ""):match("^%s*v?(%d+)%.(%d+)%.(%d+)%.?(%d*)%-?([%w%.%-]*)%s*$")
   if not a then return nil end
-  return { tonumber(a), tonumber(b), tonumber(c), tonumber(d) or 0 }
+  local t = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) or 0 }
+  if pre and pre ~= "" and not pre:match("^r%d+$") then t.pre = pre end
+  return t
 end
 
 -- n: anything that differs between routers (the clock plus the process id); not math.random,

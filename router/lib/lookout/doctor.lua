@@ -263,7 +263,9 @@ function M.run(ctx)
   -- actions
   add(from_detect("fw.block", "actions", det_of(dets, "fw"), probes.fw.SRC, probes.fw.SRC))
   local tcpd = sys.exists("/usr/sbin/tcpdump") or sys.exists("/usr/bin/tcpdump")
-  add(tcpd and check("capture.tool", "actions", "ok", nil, "tcpdump") or check("capture.tool", "actions", "unavailable", "tcpdump_missing", nil, pkg("tcpdump-mini")))
+  if sys.replay then
+    add(tcpd and check("capture.tool", "actions", "ok", nil, "tcpdump") or check("capture.tool", "actions", "unavailable", "tcpdump_missing", nil, pkg("tcpdump-mini")))
+  end
 
   -- discovery, crash, map, sync, IPv6
   add(sys.exists(cfg.data_dir .. "/mdns.off") and check("mdns.socket", "discovery", "unavailable", "off") or check("mdns.socket", "discovery", "ok", nil, "lookout"))
@@ -289,6 +291,284 @@ function M.run(ctx)
   add(router.cpus and check("sys.cpu", "system", "ok", nil, "cpuinfo", router.cpus) or check("sys.cpu", "system", "degraded", "unknown"))
   add(sys.time() > 1704067200 and check("sys.clock", "system", "ok") or check("sys.clock", "system", "degraded", "clock_unset"))
   add(sys.stat("/etc/ssl/certs") and check("sys.runtime", "system", "ok") or check("sys.runtime", "system", "degraded", "no_ca_certs", nil, pkg("ca-bundle")))
+
+  -- v2.0.0-alpha31 dependency & runtime invariant audit (read-only, skipped in fixture replay)
+  if not sys.replay then
+    local function rchk(id, grp, status, req, summary, cmd, fix_txt)
+      local c = { id = id, group = grp, status = status, required = req, summary = summary }
+      if status ~= "ok" and (fix_txt or cmd) then
+        c.fix = { text = fix_txt or "", cmd = cmd }
+      end
+      return add(c)
+    end
+    local function run_ro(cmd)
+      local ok, out = pcall(sys.run, cmd)
+      return ok and tostring(out or "") or ""
+    end
+    local function has_mod(mn)
+      local ok = pcall(require, mn)
+      return ok
+    end
+
+    -- Packages & Lua modules (OpenWrt 24.10 opkg & OpenWrt 25.12+ apk aware)
+    local is_apk = sys.exists("/usr/bin/apk") or sys.exists("/sbin/apk") or sys.exists("/bin/apk")
+    local function pkg_hint(p_opkg, p_apk)
+      return is_apk and ("apk add " .. (p_apk or p_opkg)) or ("opkg update && opkg install " .. p_opkg)
+    end
+    local dm_v = run_ro("dnsmasq -v 2>/dev/null || true")
+    local has_nftset = dm_v:find("nftset", 1, true) ~= nil and dm_v:find("no%-nftset") == nil
+    rchk("pkg.dnsmasq_full", "packages", has_nftset and "ok" or "degraded", true,
+      has_nftset and "dnsmasq-full with nftset support installed." or "dnsmasq lacks nftset support (per-device app blocking needs dnsmasq-full).",
+      is_apk and "apk del dnsmasq && apk add dnsmasq-full" or "opkg update && opkg remove dnsmasq && opkg install dnsmasq-full",
+      "Replace stripped dnsmasq with dnsmasq-full.")
+
+    local has_nft = sys.exists("/usr/sbin/nft") or sys.exists("/sbin/nft")
+    rchk("pkg.nftables", "packages", has_nft and "ok" or "unavailable", true,
+      has_nft and "nftables (nft) available." or "nft command missing (required for device & app blocking; iptables-only routers run monitoring only).",
+      pkg_hint("nftables-json"),
+      "Install nftables.")
+
+    local has_iw = sys.exists("/usr/sbin/iw") or sys.exists("/usr/bin/iw")
+    local has_iwinfo = sys.exists("/usr/bin/iwinfo") or sys.exists("/usr/sbin/iwinfo")
+    rchk("pkg.wifi_scan", "packages", (has_iw or has_iwinfo) and "ok" or "degraded", true,
+      (has_iw and has_iwinfo) and "Both iw and iwinfo available for dual-band scanning."
+        or (has_iw or has_iwinfo) and ("Scan tool available (" .. (has_iw and "iw" or "iwinfo") .. ").")
+        or "Neither iw nor iwinfo found for Wi-Fi telemetry & scanning.",
+      pkg_hint("iw iwinfo"),
+      "Install iw and iwinfo.")
+
+    local has_ct_bin = sys.exists("/usr/sbin/conntrack") or sys.exists("/usr/bin/conntrack")
+    local has_ct_proc = sys.stat("/proc/net/nf_conntrack") ~= nil
+    rchk("pkg.conntrack", "packages", (has_ct_bin or has_ct_proc) and "ok" or "degraded", false,
+      has_ct_bin and "conntrack CLI and /proc/net/nf_conntrack available."
+        or has_ct_proc and "/proc/net/nf_conntrack readable (install conntrack to flush active flows immediately on block)."
+        or "conntrack unavailable.",
+      has_ct_bin and nil or pkg_hint("conntrack"),
+      "Optional: install conntrack for instant cutoff of open connections.")
+
+    local has_curl = sys.exists("/usr/bin/curl") or sys.exists("/bin/curl")
+    local has_ufetch = sys.exists("/bin/uclient-fetch") or sys.exists("/usr/bin/uclient-fetch")
+    rchk("pkg.http_fetch", "packages", (has_curl or has_ufetch) and "ok" or "degraded", false,
+      has_curl and "curl available (Speedtest download + upload supported)."
+        or has_ufetch and "uclient-fetch available (Speedtest download works; curl is Optional for upload)."
+        or "Neither curl nor uclient-fetch found.",
+      has_curl and nil or pkg_hint("curl"),
+      "Optional: install curl for Speedtest upload measurement.")
+
+    rchk("pkg.tcpdump", "packages", tcpd and "ok" or "unavailable", false,
+      tcpd and "tcpdump available for raw .pcap packet capture."
+        or "tcpdump-mini not installed (Optional; 30s Live Flow & DNS Capture works without it).",
+      pkg_hint("tcpdump-mini"),
+      "Optional: install tcpdump-mini for raw .pcap exports.")
+
+    local has_nixio = has_mod("nixio")
+    local has_jsonc = has_mod("luci.jsonc") or has_mod("cjson")
+    rchk("pkg.lua_mods", "packages", (has_nixio and has_jsonc) and "ok" or "degraded", true,
+      (has_nixio and has_jsonc) and "Required Lua modules (nixio, JSON codec) loaded."
+        or ("Missing Lua module: " .. (not has_nixio and "nixio " or "") .. (not has_jsonc and "luci.jsonc" or "")),
+      pkg_hint("luci-lib-nixio luci-lib-jsonc"),
+      "Install required Lua runtime libraries.")
+
+    -- Runtime invariants (BusyBox-safe: use nixio.fs, never assume `stat` binary exists!)
+    local ok_nx, nx = pcall(require, "nixio")
+    local nfs = ok_nx and nx and nx.fs or nil
+    local dns_log = "/tmp/lookout/dns.log"
+    local dst = nfs and nfs.stat(dns_log) or nil
+    if not dst then
+      rchk("inv.dns_log", "invariants", "degraded", true,
+        "/tmp/lookout/dns.log missing (DNS app history paused).",
+        "/etc/init.d/lookout-prep start",
+        "Run lookout-prep to create dns.log and attach dnsmasq.")
+    else
+      local d_ino = tostring(dst.ino or "")
+      local d_mode = tostring(dst.modedec or "")
+      local d_sz = tonumber(dst.size) or 0
+      local dm_pids = trim(run_ro("pidof dnsmasq 2>/dev/null || true"))
+      local live_pid, found_deleted = nil, false
+      if dm_pids ~= "" and nfs then
+        for pid in dm_pids:gmatch("%d+") do
+          local fd_dir = "/proc/" .. pid .. "/fd"
+          local it = nfs.dir(fd_dir)
+          if it then
+            for ent in it do
+              local tgt = nfs.readlink(fd_dir .. "/" .. ent)
+              if tgt and tgt:find("dns.log", 1, true) then
+                if tgt:find("(deleted)", 1, true) then
+                  found_deleted = true
+                elseif tgt == dns_log or tgt:sub(-8) == "/dns.log" then
+                  local fdst = nfs.stat(fd_dir .. "/" .. ent)
+                  if not fdst or not d_ino or d_ino == "" or tostring(fdst.ino or "") == d_ino then
+                    live_pid = pid
+                    break
+                  end
+                end
+              end
+            end
+          end
+          if live_pid then break end
+        end
+      end
+      local bad_perm = (tonumber(d_mode) ~= nil) and ((tonumber(d_mode) % 100) < 40)
+      if found_deleted and not live_pid then
+        rchk("inv.dns_log", "invariants", "degraded", true,
+          "/tmp/lookout/dns.log is attached to a deleted inode (restart dnsmasq via lookout-prep).",
+          "/etc/init.d/lookout-prep start",
+          "Reattach dnsmasq to the live dns.log inode.")
+      elseif dm_pids ~= "" and not live_pid then
+        rchk("inv.dns_log", "invariants", "degraded", true,
+          "/tmp/lookout/dns.log (inode " .. (d_ino ~= "" and d_ino or "?") .. ", " .. tostring(d_sz) .. " B) is not open by any running dnsmasq PID (" .. dm_pids .. ").",
+          "/etc/init.d/lookout-prep start",
+          "Reattach dnsmasq to the live dns.log inode.")
+      elseif bad_perm then
+        rchk("inv.dns_log", "invariants", "degraded", true,
+          "/tmp/lookout/dns.log permissions restrictive (mode " .. d_mode .. "; expected dnsmasq:root 0664).",
+          "/etc/init.d/lookout-prep start",
+          "Restore dnsmasq:root 0664 permissions on dns.log.")
+      else
+        rchk("inv.dns_log", "invariants", "ok", true,
+          "dns.log attached to dnsmasq" .. (live_pid and (" PID " .. live_pid) or "") .. " (inode " .. (d_ino ~= "" and d_ino or "?") .. ", " .. tostring(d_sz) .. " B).")
+      end
+    end
+
+    local prep_ok = sys.exists("/etc/init.d/lookout-prep")
+    local prep_en = run_ro("ls /etc/rc.d/S*lookout-prep 2>/dev/null || true")
+    rchk("inv.lookout_prep", "invariants", (prep_ok and prep_en ~= "") and "ok" or "degraded", true,
+      (prep_ok and prep_en ~= "") and "lookout-prep init script installed and enabled at boot."
+        or "lookout-prep init script missing or not enabled at boot.",
+      "/etc/init.d/lookout-prep enable && /etc/init.d/lookout-prep start",
+      "Enable lookout-prep so dns.log permissions survive reboot.")
+
+    local cdir = trim(run_ro("grep -h '^conf-dir=' /var/etc/dnsmasq.conf* 2>/dev/null | head -n1 | cut -d= -f2 || true")) or "/tmp/dnsmasq.d"
+    local gconf = sys.exists(cdir .. "/lookout-apps-deny.conf")
+    local dconf = sys.exists(cdir .. "/lookout-v2-devblock.conf")
+    rchk("inv.dnsmasq_conf", "invariants", (gconf and dconf) and "ok" or "degraded", true,
+      (gconf and dconf) and ("Active dnsmasq conf-dir rules present (" .. cdir .. ").")
+        or ("Missing Lookout conf files in " .. cdir .. "."),
+      "lua -e 'require(\"lookout.v2\").reapply_blocks()'",
+      "Regenerate dnsmasq blocking rule files.")
+
+    -- nftables lookout_devblk vs v2-blocks.json parity check
+    local blk_doc = sys.loadjson("/etc/lookout/v2-blocks.json", nil)
+    local active_macs, dom_total = 0, 0
+    if type(blk_doc) == "table" and type(blk_doc.devices) == "table" then
+      for _, dm in pairs(blk_doc.devices) do
+        local c = 0
+        if type(dm) == "table" then
+          for _, v in pairs(dm) do if v == true then c = c + 1 end end
+        end
+        if c > 0 then active_macs = active_macs + 1; dom_total = dom_total + c end
+      end
+    end
+    local nft_cnt = tonumber((trim(run_ro("nft list table inet lookout_devblk 2>/dev/null | grep -c 'ether saddr' || echo 0")))) or 0
+    local expected_rules = dom_total * 2 -- IPv4 + IPv6 per device-domain
+    if active_macs == 0 then
+      rchk("inv.nft_devblk", "invariants", "ok", true, "No per-device app blocks configured (0 nft rules needed).")
+    elseif nft_cnt == 0 then
+      rchk("inv.nft_devblk", "invariants", "degraded", true,
+        "Mismatch: " .. active_macs .. " blocked device(s) saved (" .. dom_total .. " domains) but 0 rules in inet lookout_devblk.",
+        "lua -e 'require(\"lookout.v2\").reapply_blocks()'",
+        "Reload nftables device blocking rules.")
+    elseif nft_cnt < expected_rules then
+      rchk("inv.nft_devblk", "invariants", "degraded", true,
+        "Partial nftables rules: " .. nft_cnt .. " ether saddr rules active for " .. active_macs .. " device(s) (" .. expected_rules .. " expected IPv4+IPv6).",
+        "lua -e 'require(\"lookout.v2\").reapply_blocks()'",
+        "Sync missing device rules into inet lookout_devblk.")
+    else
+      rchk("inv.nft_devblk", "invariants", "ok", true,
+        "inet lookout_devblk synced (" .. nft_cnt .. " rules across " .. active_macs .. " device(s)).")
+    end
+
+    -- ui-prefs.json validity, mode, and 60,000 B cap
+    local up_path = "/etc/lookout/ui-prefs.json"
+    local up_st = sys.stat(up_path)
+    if not up_st then
+      rchk("inv.ui_prefs", "invariants", "ok", false, "ui-prefs.json not created yet (using defaults).")
+    else
+      local up_raw = sys.readf(up_path) or ""
+      local up_sz = #up_raw
+      local up_ok = sys.loadjson(up_path, nil) ~= nil
+      local up_st2 = nfs and nfs.stat(up_path) or nil
+      local up_mode = up_st2 and tostring(up_st2.modedec or "") or ""
+      if not up_ok then
+        rchk("inv.ui_prefs", "invariants", "degraded", true,
+          "ui-prefs.json is invalid JSON (" .. up_sz .. " B).",
+          "chmod 644 /etc/lookout/ui-prefs.json",
+          "Inspect or reset layouts in Settings → General.")
+      elseif up_sz >= 45000 then
+        rchk("inv.ui_prefs", "invariants", "degraded", false,
+          "ui-prefs.json nearing 60 KB cap (" .. up_sz .. " / 60,000 B).",
+          nil,
+          "Use Reset All Layouts in Settings → General to compact.")
+      elseif up_mode ~= "" and up_mode ~= "644" then
+        rchk("inv.ui_prefs", "invariants", "degraded", true,
+          "ui-prefs.json mode is " .. up_mode .. " (expected 644 so web UI can read).",
+          "chmod 644 /etc/lookout/ui-prefs.json",
+          "Fix permissions on ui-prefs.json.")
+      else
+        rchk("inv.ui_prefs", "invariants", "ok", false,
+          "ui-prefs.json valid (" .. up_sz .. " / 60,000 B, mode " .. (up_mode ~= "" and up_mode or "0644") .. ").")
+      end
+    end
+
+    -- syslog.txt ownership (via nixio.fs.stat uid) & zero hung logread processes under user lookout
+    local sl_uid = nfs and nfs.stat("/tmp/lookout/syslog.txt", "uid") or nil
+    local sl_own = sl_uid == 0 and "root" or (sl_uid ~= nil and ("uid " .. tostring(sl_uid)) or nil)
+    local hung_lr = tonumber((trim(run_ro("ps w 2>/dev/null | grep '[l]ogread' | grep -c 'lookout' || echo 0")))) or 0
+    if hung_lr > 0 then
+      rchk("inv.syslog_logread", "invariants", "degraded", true,
+        hung_lr .. " hung logread process(es) running under user lookout.",
+        "pkill -u lookout logread",
+        "Kill stuck lookout-owned logread processes.")
+    elseif sl_own and sl_own ~= "root" then
+      rchk("inv.syslog_logread", "invariants", "degraded", false,
+        "/tmp/lookout/syslog.txt owned by " .. sl_own .. " (expected root).",
+        nil,
+        "Restart lookout service to refresh root-owned syslog.txt.")
+    else
+      rchk("inv.syslog_logread", "invariants", "ok", false,
+        "syslog.txt clean (owner " .. (sl_own or "pending") .. ", 0 hung lookout logread processes).")
+    end
+
+    -- /srv/lookout USB mount, swapfile, and /overlay free space (via df -k / for overlayfs root)
+    local usb_df = trim(run_ro("df -k /srv/lookout 2>/dev/null | awk 'NR==2{print $4}' || true")) or ""
+    local usb_avail_kb = tonumber(usb_df)
+    local sw_act = sys.readf("/proc/swaps") or ""
+    local has_sw = sw_act:find("/srv/lookout", 1, true) ~= nil or sw_act:find("swap", 1, true) ~= nil
+    local ov_df = trim(run_ro("df -k / 2>/dev/null | awk 'END{print $4}' || true")) or ""
+    local ov_avail_kb = tonumber(ov_df)
+    local ov_mb = ov_avail_kb and math.floor(ov_avail_kb / 1024 * 10 + 0.5) / 10 or nil
+    local usb_gb = usb_avail_kb and math.floor(usb_avail_kb / 1048576 * 10 + 0.5) / 10 or nil
+    local st_ok = (ov_avail_kb == nil or ov_avail_kb >= 1536)
+    rchk("inv.storage_swap", "invariants", st_ok and "ok" or "degraded", false,
+      "USB /srv/lookout: " .. (usb_gb and (tostring(usb_gb) .. " GB free") or "unmounted")
+        .. " · Swap: " .. (has_sw and "active" or "inactive")
+        .. " · /overlay: " .. (ov_mb and (tostring(ov_mb) .. " MB free") or "?"),
+      st_ok and nil or "rm -f /tmp/*.ipk",
+      "Free space on /overlay before installing updates.")
+
+    -- lookoutd heartbeat freshness (15s active polling / 75s idle 60s cadence) & speed_src interface
+    local st_path = (cfg.run_dir or "/tmp/lookout") .. "/state.json"
+    local st_mt = sys.mtime(st_path)
+    local st_age = st_mt and (sys.time() - st_mt) or nil
+    local st_json = st_age and sys.loadjson(st_path, nil) or nil
+    local sp_src = st_json and st_json.wan and st_json.wan.speed_src or nil
+    local hb_mt = sys.mtime((cfg.run_dir or "/tmp/lookout") .. "/heartbeat") or sys.mtime((cfg.run_dir or "/tmp/lookout") .. "/viewing")
+    local is_live = (st_json and st_json.live == true) or (hb_mt and (sys.time() - hb_mt) <= 20)
+    local max_age = is_live and 15 or 75
+    local hb_ok = st_age ~= nil and st_age <= max_age
+    local hb_msg
+    if not st_age then
+      hb_msg = "lookoutd state.json missing (waiting for initial collector tick)."
+    elseif hb_ok then
+      hb_msg = "lookoutd heartbeat fresh (" .. tostring(st_age) .. "s ago" .. (is_live and ", live" or ", idle") .. (sp_src and (", speed_src=" .. tostring(sp_src)) or "") .. ")."
+    else
+      hb_msg = "lookoutd state.json stale (" .. tostring(st_age) .. "s ago; threshold " .. tostring(max_age) .. "s " .. (is_live and "live" or "idle") .. ")."
+    end
+    rchk("inv.heartbeat", "invariants", hb_ok and "ok" or "degraded", true,
+      hb_msg,
+      "/etc/init.d/lookout restart",
+      "Restart lookoutd if heartbeat stalls above " .. tostring(max_age) .. "s.")
+  end
 
   -- hardware tier and topology
   local tier = not router.ram_bytes and "standard" or (mb >= 256 and (router.cpus or 2) >= 2) and "full" or mb >= 128 and "standard" or "light"
@@ -318,7 +598,8 @@ function M.text(r)
   o[#o + 1] = string.format("router: %s | %s | %s | tier %s, topology %s", r.router.model or "?", r.router.release or "?", r.router.target or "?", r.tier, r.topology)
   local mark = { ok = "ok  ", degraded = "WARN", unavailable = "--  " }
   for _, c in ipairs(r.checks) do
-    o[#o + 1] = string.format("[%s] %-18s %s%s", mark[c.status] or "?", c.id, c.summary or (c.why or ""), c.src and ("  (" .. c.src .. ")") or "")
+    local tag = c.required == true and " [REQ]" or (c.required == false and " [OPT]" or "")
+    o[#o + 1] = string.format("[%s] %-18s%s %s%s", mark[c.status] or "?", c.id, tag, c.summary or (c.why or ""), c.src and ("  (" .. c.src .. ")") or "")
     if c.status ~= "ok" and c.fix then o[#o + 1] = "                          fix: " .. (c.fix.text or "") .. (c.fix.cmd and ("  " .. c.fix.cmd) or "") end
   end
   return table.concat(o, "\n") .. "\n"

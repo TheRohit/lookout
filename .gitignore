@@ -11,6 +11,8 @@ router/data/
 
 # build + local junk
 dist/
+dist-v2/
+dev/build-dist-v2.sh
 shots/
 dev/shots-phase4/
 dev/shots-phase9/

@@ -665,12 +665,37 @@ function CMD.update(a)
     end
     -- its own file: the collector's check and Check now may run at the same time
     local part = run .. "/update." .. sys.getpid() .. ".part"
+    local errf = run .. "/update." .. sys.getpid() .. ".err"
+    local function fetch_err(r, es)
+      local code = (type(r) == "number" and r >= 256) and math.floor(r / 256) or tonumber(r)
+      local s = tostring(es or ""):gsub("%s+", " "):match("^%s*(.-)%s*$") or ""
+      local http = s:match("HTTP error (%d+)") or s:match("returned error:%s*(%d+)") or s:match("%s(%d%d%d)%s")
+      if http == "403" then return "GitHub API rate limit (HTTP 403)" end
+      if http == "404" then return "Release or file not found (HTTP 404)" end
+      if http and tonumber(http) then return "HTTP " .. http end
+      local low = s:lower()
+      if low:find("ssl") or low:find("tls") or low:find("cert") or low:find("handshake") then return "TLS/certificate error" end
+      if low:find("timeout") or low:find("timed out") then return "Connection timed out" end
+      if low:find("failed to send") or low:find("bad address") or low:find("resolve") or low:find("name or service") then return "DNS lookup failed" end
+      if s ~= "" then return s end
+      if code == 8 then return "HTTP error (exit 8)" end
+      if code == 4 or code == 5 then return "Network or TLS error (exit " .. tostring(code) .. ")" end
+      return "Fetch failed (exit " .. tostring(code or r) .. ")"
+    end
     function o.get(url)
-      local r = sys.exec(F.cmd(name, prog, url, part, nil, 20))
+      local hdr = tostring(url):find("^https://api%.github%.com/") and "Accept: application/vnd.github+json" or nil
+      local r = sys.exec(F.cmd(name, prog, url, part, hdr, 20, true) .. " 2>" .. q(errf))
       local f = okexec(r) and sys.open(part, "rb")
       local t = f and f:read(U.MAX_NOTES); if f then f:close() end
-      sys.remove(part)
-      return t
+      local detail = nil
+      if not t then
+        local ef = sys.open(errf, "rb")
+        local es = ef and ef:read(320) or ""
+        if ef then ef:close() end
+        detail = fetch_err(r, es)
+      end
+      sys.remove(part); sys.remove(errf)
+      return t, detail
     end
     sys.writef(path, sys.json.stringify(U.check(o)))
   end

@@ -76,7 +76,14 @@ apply() {
       st 0 "Could not save the block list."
       return 1
     fi
-    rm -f "$tmp"; hup
+    rm -f "$tmp"
+    if [ -s "$DENY" ] && [ -d /tmp/dnsmasq.d ]; then
+      awk 'NF && $1 !~ /^#/ { print "address=/" $1 "/0.0.0.0"; print "address=/" $1 "/::" }' "$DENY" > /tmp/dnsmasq.d/lookout-deny.conf.tmp
+      mv -f /tmp/dnsmasq.d/lookout-deny.conf.tmp /tmp/dnsmasq.d/lookout-deny.conf
+    elif [ -f /tmp/dnsmasq.d/lookout-deny.conf ]; then
+      rm -f /tmp/dnsmasq.d/lookout-deny.conf
+    fi
+    hup
   elif [ -s "$ACT" ] || [ ! -f "$ACT" ]; then
     : > "$ACT"; echo 0 > "$R/adblock.count"; hup
   fi

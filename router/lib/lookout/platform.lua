@@ -66,8 +66,8 @@ function M.parse_apk_query(text)
   for block in ((text or "") .. "\n\n"):gmatch("(.-)\n%s*\n") do
     local name = block:match("Name:%s*(%S+)")
     if name then
-      out[name] = { version = block:match("Version:%s*(%S+)"), download = tonumber(block:match("File%-Size:%s*(%d+)")),
-                    installed = tonumber(block:match("Installed%-Size:%s*(%d+)")) }
+      out[name] = { version = block:match("Version:%s*(%S+)"), download = tonumber((block:match("File%-Size:%s*(%d+)"))),
+                    installed = tonumber((block:match("Installed%-Size:%s*(%d+)"))) }
     end
   end
   return out
@@ -84,7 +84,7 @@ function M.parse_opkg_info(text)
         if n then deps[#deps + 1] = n end
       end
       local status = block:match("Status:%s*([^\n]*)") or ""
-      out[name] = { version = block:match("Version:%s*(%S+)"), download = tonumber(block:match("Size:%s*(%d+)")),
+      out[name] = { version = block:match("Version:%s*(%S+)"), download = tonumber((block:match("Size:%s*(%d+)"))),
                     depends = deps, installed = status:find(" installed", 1, true) ~= nil and not status:find("not%-installed") }
     end
   end

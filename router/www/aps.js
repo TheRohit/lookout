@@ -65,16 +65,16 @@ const when = ts => dayKey(ts) === dayKey(nowS()) ? K.clk(ts) : `${K.dayName(dayK
 
 /* ---------- what each box is: this router first, then the access points the owner named ---------- */
 function selfNode() {
-  const d = D(), n = d.nodes.find(x => x.self) || { id: 'self', self: true, name: d.router.hostname || 'This router', state: 'ok' };
-  return { ...n, id: 'self', self: true, title: 'This router', model: d.router.model, ip: d.router.lan_ip, state: 'ok',
-    uptime_s: d.router.uptime_s, mem_total_bytes: d.router.mem_total_bytes, mem_avail_bytes: d.router.mem_avail_bytes, firmware: d.router.firmware };
+  const d = D(), n = (d.nodes || []).find(x => x.self) || { id: 'self', self: true, name: (d.router && d.router.hostname) || 'This router', state: 'ok' };
+  return { ...n, id: 'self', self: true, title: 'This router', model: d.router && d.router.model, ip: d.router && d.router.lan_ip, state: 'ok',
+    uptime_s: d.router && d.router.uptime_s, mem_total_bytes: d.router && d.router.mem_total_bytes, mem_avail_bytes: d.router && d.router.mem_avail_bytes, firmware: d.router && d.router.firmware };
 }
 // (one that is also a confirmed other lookout has that lookout's id, while its devices, radios and moves name its ap_id:
 // the page goes by the ap_id, PM.nodeKey)
-const named = () => D().aps.filter(n => n.ap_id).map(n => n.id === n.ap_id ? n : { ...n, id: n.ap_id });
+const named = () => ((D() && D().aps) || []).filter(n => n.ap_id).map(n => n.id === n.ap_id ? n : { ...n, id: n.ap_id });
 const nodeOf = id => id === 'self' ? selfNode() : named().find(n => n.id === id) || null;
-const radiosOf = n => (n.self ? D().radios : D().apRadios.filter(r => r.node === n.id)).slice().sort((a, b) => ['5', '2.4', '6'].indexOf(a.band) - ['5', '2.4', '6'].indexOf(b.band));
-const devsOf = n => D().devices.filter(d => d.link === 'wifi' && (n.self ? !d.node : d.node === n.id));
+const radiosOf = n => (n.self ? ((D() && D().radios) || []) : ((D() && D().apRadios) || []).filter(r => r.node === n.id)).slice().sort((a, b) => ['5', '2.4', '6'].indexOf(a.band) - ['5', '2.4', '6'].indexOf(b.band));
+const devsOf = n => ((D() && D().devices) || []).filter(d => d.link === 'wifi' && (n.self ? !d.node : d.node === n.id));
 const weakOf = l => l.filter(d => d.sig && d.sig < K.SIG_GOOD);
 const lastRoam = d => d.roams.length ? d.roams[d.roams.length - 1] : null;
 // a box that stopped answering: its devices that moved on since (now on another box), and the ones not heard from
@@ -116,13 +116,13 @@ function chanLines(cl) {
 
 /* ---------- boxes lookout found that are not on the list yet ---------- */
 function found() {
-  const d = D(), on = named(), ips = new Set(on.map(n => n.ip).filter(Boolean)), macs = new Set(on.map(n => n.mac).filter(Boolean));
-  const lks = [...(d.lookouts || []), ...d.aps.filter(n => !n.ap_id && n.source === 'lookout').map(n => ({ name: n.name, addr: n.ip, mode: 'ap', mac: n.mac, model: n.model }))]
+  const d = D() || {}, on = named(), ips = new Set(on.map(n => n.ip).filter(Boolean)), macs = new Set(on.map(n => n.mac).filter(Boolean));
+  const lks = [...(d.lookouts || []), ...(d.aps || []).filter(n => !n.ap_id && n.source === 'lookout').map(n => ({ name: n.name, addr: n.ip, mode: 'ap', mac: n.mac, model: n.model }))]
     .filter(p => p.mode === 'ap' && p.addr && !p.main && !ips.has(p.addr) && !(p.mac && macs.has(p.mac)));
   const seen = new Set(), out = [];
   for (const p of lks) { if (seen.has(p.addr)) continue; seen.add(p.addr);
-    const dv = d.devices.find(x => x.ip === p.addr); out.push({ kind: 'lk', key: 'lk:' + p.addr, name: p.name, ip: p.addr, mac: (dv && dv.mac) || p.mac || null, why: 'Already runs lookout as an access point' }); }
-  for (const x of d.devices) { if (macs.has(x.mac) || (x.ip && (ips.has(x.ip) || seen.has(x.ip)))) continue;
+    const dv = (d.devices || []).find(x => x.ip === p.addr); out.push({ kind: 'lk', key: 'lk:' + p.addr, name: p.name, ip: p.addr, mac: (dv && dv.mac) || p.mac || null, why: 'Already runs lookout as an access point' }); }
+  for (const x of (d.devices || [])) { if (macs.has(x.mac) || (x.ip && (ips.has(x.ip) || seen.has(x.ip)))) continue;
     if (PM.apOui(x) && x.ip && !WEB.has(x.mac)) runsOf(x);
     const why = PM.apLooks(x, WEB.get(x.mac)); if (!why) continue;
     out.push({ kind: 'dev', key: x.mac, name: x._c.label, ip: x.ip, mac: x.mac, why, dev: x }); }
@@ -401,11 +401,19 @@ function morph(a, b) {
 function patch(el, html) { const t = document.createElement('template'); t.innerHTML = html; morph(el, t.content); }
 function draw() {
   if (!D()) return;
+  const el = $('apPage'); if (!el) return;
   let id = K.cur(), n = id ? nodeOf(id) : null;
   if (id && !n) { K.toList(); id = null; }   // removed meanwhile, or never there: the list, in this entry's place (Back is not trapped)
   if (A.drawnFor !== id) { if (A.drawnFor && A.drawnFor === A.fresh) A.fresh = null; A.weak = false; A.all = false; A.drawnFor = id; }   // (the "is connected" line: on the first visit only)
-  const h = n ? detailHTML(n) : listHTML(), el = $('apPage');
-  if (A.drawn !== h) { if (A.drawnPage === id) patch(el, h); else el.innerHTML = h; A.drawn = h; A.drawnPage = id; K.clampTitles(el, '.nl'); }
+  let h;
+  try {
+    h = n ? detailHTML(n) : listHTML();
+  } catch (err) {
+    console.error('[LK_APS.draw]', err);
+    el.innerHTML = `<div class="card2 emp"><div class="th"><h2>Access points</h2></div><p class="lead">Could not render access points (${esc(err && err.message || err)}).</p><div><button class="btn2" type="button" data-apact="add">Add access point</button></div></div>`;
+    return;
+  }
+  if (A.drawn !== h || !el.innerHTML.trim()) { if (A.drawnPage === id && el.innerHTML.trim()) patch(el, h); else el.innerHTML = h; A.drawn = h; A.drawnPage = id; K.clampTitles(el, '.nl'); }
   document.title = n ? `${n.self ? 'This router' : n.name} · Access points · lookout` : 'Access points · lookout';
 }
 // the ⋯ menu of a box's page (insights.js draws it under its button)

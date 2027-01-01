@@ -288,7 +288,7 @@ local scache, scache_n, scache_bytes = {}, 0, 0
 -- the daemon's limits: connections (in all, per client), children, event streams
 local MAX_CONN = tonumber(os_getenv("LOOKOUT_HTTPD_MAX_CONN") or "") or (LOW_MEM and 24 or 48)
 local MAX_PER_IP = tonumber(os_getenv("LOOKOUT_HTTPD_MAX_PER_IP") or "") or 12
-local MAX_CHILDREN = tonumber(os_getenv("LOOKOUT_HTTPD_MAX_CHILDREN") or "") or (LOW_MEM and 4 or 8)
+local MAX_CHILDREN = tonumber(os_getenv("LOOKOUT_HTTPD_MAX_CHILDREN") or "") or (LOW_MEM and 6 or 10)
 local MAX_STREAMS = tonumber(os_getenv("LOOKOUT_HTTPD_MAX_STREAMS") or "") or (LOW_MEM and 4 or 8)
 local CHILD_MAX_S = 120
 local LOOPBACK = { ["127.0.0.1"] = true, ["::1"] = true, ["::ffff:127.0.0.1"] = true }

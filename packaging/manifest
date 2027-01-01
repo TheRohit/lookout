@@ -37,6 +37,7 @@ packaging/tarball/stop.sh.in              -   -                                 
 packaging/tarball/uninstall.sh.in         -   -                                  755 uninstall.sh
 router/turso-send.sh                      755 /usr/lib/lookout/turso-send.sh     755 turso-send.sh
 router/adblock.sh                         755 /usr/lib/lookout/adblock.sh        755 adblock.sh
+router/speedtest.sh                       755 /usr/lib/lookout/speedtest.sh      755 speedtest.sh
 packaging/tarball/rename-from-netdash.sh  -   -                                  755 rename-from-netdash.sh  airtel-aot5222zy
 packaging/tarball/lookout.sh              -   -                                  755 lookout                 generic-tarball
 packaging/tarball/install.sh.in           -   -                                  755 install.sh
@@ -73,6 +74,7 @@ packaging/openwrt/lookout/files/api-cgi   -   -                                 
 # VERSION with the release number, see the Makefile)
 packaging/openwrt/lookout/files/lookout.cli          755 /usr/bin/lookout                  -   -
 packaging/openwrt/lookout/files/lookout.init.in      755 /etc/init.d/lookout               -   -
+packaging/openwrt/lookout/files/lookout-prep.init    755 /etc/init.d/lookout-prep          -   -
 packaging/openwrt/lookout/files/lookout-tunnel.init  755 /etc/init.d/lookout-tunnel        -   -
 # 0644: the unprivileged web server reads it (no secrets; those are mode-600 files in /etc/lookout)
 packaging/openwrt/lookout/files/lookout.config       644 /etc/config/lookout               -   -
