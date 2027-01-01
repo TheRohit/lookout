@@ -1,0 +1,60 @@
+name: Capture Demo Media
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to attach the demo MP4 to'
+        required: false
+        default: 'v2.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch gh-pages branch for v1.0.6 demo snapshot
+        run: |
+          git fetch origin gh-pages:gh-pages || git fetch origin +refs/heads/gh-pages:refs/heads/gh-pages
+          git rev-parse --verify gh-pages
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Playwright, Chromium, and ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Build dual-version synthetic demo
+        run: python3 demo/build-dual-demo.py
+
+      - name: Capture screenshots, preview GIF, and walkthrough MP4
+        run: node scripts/capture-demo-media.mjs
+
+      - name: Commit screenshots and preview GIF to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/media/v2/
+          git diff --cached --quiet && echo "No media changes to commit" || git commit -m "docs: update v2.0.0 mock demo screenshots and preview GIF"
+          git push origin HEAD:main
+
+      - name: Upload walkthrough MP4 to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || 'v2.0.0' }}
+        run: |
+          test -f lookout-mxv-v2.0.0-demo.mp4
+          gh release upload "$TAG" lookout-mxv-v2.0.0-demo.mp4 --clobber

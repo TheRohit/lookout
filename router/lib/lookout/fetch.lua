@@ -40,12 +40,17 @@ end
 
 -- header: one extra request header ("Accept: application/octet-stream" for GitHub's API)
 -- secs: curl's limit for the whole download (default 300) and wget's network timeout (default 30)
-function M.cmd(name, prog, url, out, header, secs)
+-- keep_err: when true, omit -q and trailing 2>/dev/null so the caller captures stderr (HTTP error %d)
+M.UA = "Lookout-Mxv/2.0.0"
+function M.cmd(name, prog, url, out, header, secs, keep_err)
+  local redir = keep_err and "" or " 2>/dev/null"
   if name == "uclient-fetch" or name == "wget" then
-    return q(prog) .. " -q -T " .. math.min(tonumber(secs) or 30, 30) .. (header and (" --header=" .. q(header)) or "") .. " -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
+    local qf = keep_err and "" or " -q"
+    return q(prog) .. qf .. " -T " .. math.min(tonumber(secs) or 30, 30) .. " -U " .. q(M.UA) .. (header and (" --header=" .. q(header)) or "") .. " -O " .. q(out) .. " " .. q(url) .. redir
   end
   if name == "curl" then
-    return q(prog) .. " -fsSL --max-time " .. (tonumber(secs) or 300) .. (header and (" -H " .. q(header)) or "") .. " -o " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
+    local qf = keep_err and " -sSL" or " -fsSL"
+    return q(prog) .. qf .. " -A " .. q(M.UA) .. " --max-time " .. (tonumber(secs) or 300) .. (header and (" -H " .. q(header)) or "") .. " -o " .. q(out) .. " " .. q(url) .. redir
   end
   return nil
 end

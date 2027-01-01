@@ -41,7 +41,7 @@ M.KEYFILE = "/etc/lookout/vpn-key.new"
 M.KEY_MAX_AGE = 86400   -- a day: time to register the public key with the provider
 M.MAX_CONNS = 4
 
-local function slot(id) return type(id) == "string" and tonumber(id:match("^c([1-4])$")) or nil end
+local function slot(id) return type(id) == "string" and tonumber((id:match("^c([1-4])$"))) or nil end
 local function ip4(v)
   if type(v) ~= "string" then return nil end
   local a, b, c, d = v:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")

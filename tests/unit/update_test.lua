@@ -7,7 +7,7 @@ local NOW = 1765000000
 -- the changelog's release headings, newest first
 local function versions(text)
   local l = {}
-  for v in text:gmatch("\n## (%d+%.%d+%.%d+)") do l[#l + 1] = v end
+  for v in text:gmatch("\n## (%d+%.%d+%.%d+%.?%d*)") do l[#l + 1] = v end
   return l
 end
 
@@ -138,8 +138,8 @@ end)
 T.test("command: the package and the Airtel bundle update by the plain command; a standalone install names itself", function()
   T.eq(U.command("/usr/lib/lookout"), U.COMMAND); T.eq(U.command("/usr/lib/lookout/"), U.COMMAND); T.eq(U.command(nil), U.COMMAND)
   T.eq(U.command("/some/vendor/dir", true), U.COMMAND, "a profile whose router the installer finds by itself")
-  T.eq(U.command("/opt/lookout"), "wget -qO- https://lookout.rohitm.dev/install.sh | LOOKOUT_KIND=generic sh")
-  T.eq(U.command("/mnt/usb/lookout"), "wget -qO- https://lookout.rohitm.dev/install.sh | LOOKOUT_KIND=generic LOOKOUT_DIR=/mnt/usb/lookout sh")
+  T.eq(U.command("/opt/lookout"), "curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | LOOKOUT_KIND=generic sh")
+  T.eq(U.command("/mnt/usb/lookout"), "curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | LOOKOUT_KIND=generic LOOKOUT_DIR=/mnt/usb/lookout sh")
   T.eq(U.command("/mnt/my disk;reboot"), U.COMMAND, "never a folder the shell would read as more")
   T.eq(U.view({}, "0.9.8", { base = "/opt/lookout" }).command, U.command("/opt/lookout"))
 end)

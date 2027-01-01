@@ -46,7 +46,7 @@ local function rss(sys, name)
   local pid = (sys.sh("pidof " .. name) or ""):match("^%s*(%d+)")
   if not pid then return nil end
   local st = sys.readf("/proc/" .. pid .. "/status") or ""
-  return tonumber(st:match("VmRSS:%s*(%d+)")) or 0
+  return tonumber((st:match("VmRSS:%s*(%d+)"))) or 0
 end
 local function first(sys, list) for _, p in ipairs(list) do if sys.exists(p) then return p end end end
 

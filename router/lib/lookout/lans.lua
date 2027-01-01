@@ -46,7 +46,7 @@ function M.list(segments, lan)
   local nets, byif = {}, {}
   local function add(g, main)
     local ip, len = g.ip4, tonumber(g.mask4)
-    if not len and type(g.cidr4) == "string" then len = tonumber(g.cidr4:match("/(%d+)$")) end
+    if not len and type(g.cidr4) == "string" then len = tonumber((g.cidr4:match("/(%d+)$"))) end
     local base = n4(ip)
     local net = { id = g.id, ifname = g.ifname, ip4 = ip, mask4 = len, main = main or nil }
     if base and len and len >= 8 and len <= 32 then

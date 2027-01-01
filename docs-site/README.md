@@ -1,6 +1,6 @@
 # Lookout Documentation Site
 
-Documentation site for [Lookout](https://github.com/TheRohit/lookout), built with Next.js and Fumadocs.
+Documentation site for [Lookout Mxv](https://github.com/rvcool5/Lookout-Mxv), built with Next.js and Fumadocs.
 
 ## Development
 

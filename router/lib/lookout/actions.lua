@@ -37,12 +37,32 @@ function K.name(v)   -- a device name; empty clears it (no control chars, <, > o
   if type(v) ~= "string" and type(v) ~= "number" then return nil, "name" end
   return (tostring(v):gsub("[%c<>\"]", ""):sub(1, 40))
 end
+-- The browser rasterizes into a 48 x 48 PNG. Check the signature, IHDR dimensions
+-- and base64 envelope without decoding user images on the router. The URL-safe
+-- alphabet avoids expanding slashes when the spool serializes the request.
+function K.device_icon(v)
+  if v == "" then return v end
+  if type(v) ~= "string" or #v < 80 or #v > 13312 or #v % 4 ~= 0
+    or not v:match("^iVBORw0KGgoAAAANSUhEUgAAADAAAAAw[%w_%-]+=?=?$") then
+    return nil, "device_icon"
+  end
+  return v
+end
 function M.read_rooms(data)
   local w, why = sys.loadjson_checked(data .. "/wifi.json")
   if not w then return nil, why end
   if w.rooms ~= nil and type(w.rooms) ~= "table" then return nil, "storage_read" end
   if w.rooms == nil then w.rooms = {} end
   return w
+end
+local device_types = { auto = true, pc = true, laptop = true, phone = true, tablet = true, tv = true,
+  light = true, camera = true, speaker = true, plug = true, climate = true, console = true,
+  printer = true, server = true, gw = true, iot = true, wearable = true, vacuum = true, appliance = true,
+  media = true, hub = true, sensor = true, lock = true, network = true, storage = true, board = true,
+  vehicle = true, energy = true, audio = true, reader = true }
+function K.device_type(v)
+  if not device_types[v] then return nil, "device_type" end
+  return v
 end
 function K.room(v)   -- a Wi-Fi coverage room name
   local n = tostring(v or ""):gsub("[%c<>\"]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 32)
@@ -115,6 +135,15 @@ function K.features(v)
   if n == 0 then return nil, "no feature given" end
   return o
 end
+function K.anytbl(v)
+  if type(v) == "table" then return v end
+  return nil, "table"
+end
+function K.anystr(v)
+  if type(v) == "string" then return v:sub(1, 128) end
+  if v == nil then return "" end
+  return tostring(v):sub(1, 128)
+end
 
 -- plan section 10: block, unblock, kick, capture, ad block on/off/update/allow, rename, settings.
 -- A trailing "?" makes an argument optional; arguments not listed are dropped.
@@ -122,7 +151,7 @@ M.COMMANDS = {
   block = { args = { mac = "mac" } },
   unblock = { args = { mac = "mac" } },
   kick = { args = { mac = "mac" } },
-  rename = { args = { mac = "mac", name = "name?" } },
+  rename = { args = { mac = "mac", icon = "device_icon?", name = "name?", device_type = "device_type?" } },
   device_privacy = { args = { mac = "mac", enabled = "bool" }, queue = true },
   erase_history = { args = { mac = "mac" }, queue = true },
   reset_all = { args = {}, queue = true },
@@ -152,6 +181,49 @@ M.COMMANDS = {
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
   features = { args = { set = "features" } },
+  v2_ui_prefs_save = { args = { prefs = "anytbl" } },
+  v2_speedtest_run = { args = {} },
+  v2_wifi_save = { args = { id = "anystr?", device = "anystr", mode = "anystr?", ssid = "anystr", encryption = "anystr?", key = "anystr?", network = "anystr?", disabled = "bool?" } },
+  v2_wifi_toggle = { args = { id = "anystr", disabled = "bool" } },
+  v2_wifi_del = { args = { id = "anystr" } },
+  v2_wifi_scan = { args = { radio = "anystr?" } },
+  v2_wifi_uplink = { args = { id = "anystr?", repeater_mode = "anystr?", device = "anystr?", ssid = "anystr?", key = "anystr?", channel = "anystr?", bssid = "anystr?", keep_key = "bool?", open_net = "bool?" } },
+  v2_lan_save = { args = { ipaddr = "anystr?", netmask = "anystr?", dhcp_enabled = "bool?", dhcp_start = "num?", dhcp_limit = "num?", leasetime = "anystr?", local_domain = "anystr?", rebind_protection = "bool?", dns_servers = "anystr?", dhcpv6 = "anystr?", ra = "anystr?", ip6assign = "anystr?" } },
+  v2_lan_lease_del = { args = { id = "anystr" } },
+  v2_fw_offload = { args = { flow_offloading = "bool?", flow_offloading_hw = "bool?" } },
+  v2_fw_fwd_del = { args = { id = "anystr" } },
+  v2_sys_tz_save = { args = { hostname = "anystr?", zonename = "anystr?", timezone = "anystr?" } },
+  v2_storage_cleanup = { args = {} },
+  v2_quick = { args = { kind = "anystr", on = "bool?", minutes = "num?" } },
+  v2_app_block = { args = { scope = "anystr?", mac = "mac?", app = "anystr?", category = "anystr?", domain = "anystr?", block = "bool?" } },
+  v2_static_ip = { args = { mac = "mac", ip = "ip4", name = "anystr?" } },
+  v2_wol = { args = { mac = "mac" } },
+  v2_portfwd = { args = { ip = "ip4", ext_port = "num", int_port = "num?", proto = "anystr?", name = "anystr?" } },
+  v2_guest_create = { args = { ssid = "anystr", key = "anystr?", device = "anystr?", isolate = "bool?", minutes = "num?" } },
+  v2_radio_set = { args = { device = "anystr", channel = "anystr?", htmode = "anystr?", country = "anystr?", txpower = "num?" } },
+  v2_ssh_save = { args = { enabled = "bool?", port = "num?", password_auth = "bool?" } },
+  v2_led_save = { args = { night_mode = "bool" } },
+  v2_service_act = { args = { name = "anystr", action = "anystr" } },
+  v2_restart_svc = { args = { service = "anystr" } },
+  v2_diag = { args = { tool = "anystr", target = "anystr" } },
+  v2_opkg_update = { args = {} },
+  v2_opkg_act = { args = { name = "anystr", action = "anystr" } },
+  v2_cron_set = { args = { speedtest_hourly = "bool?", adblock_daily = "bool?", led_night = "bool?", log_cleanup = "bool?", block_ip_refresh = "bool?", weekly_reboot = "bool?", weekly_backup = "bool?", custom_add = "anystr?", custom_del = "anystr?" } },
+  v2_dev_live_cap = { args = { mac = "mac?", ip = "ip4?" } },
+  v2_syslog = { args = { lines = "num?" } },
+  v2_routes = { args = {} },
+  v2_procs = { args = {} },
+  v2_diag_probe = { args = {} },
+  v2_device_blocks = { args = {} },
+  v2_storage_pref_save = { args = { mode = "anystr?", history_days = "num?" } },
+  v2_backup_restore = { args = { b64 = "anystr" } },
+  v2_uplink_del = { args = { id = "anystr?", clean_wwan = "bool?" } },
+  v2_strict_blocking = { args = { enabled = "bool" } },
+  v2_ifaces_roles = { args = {} },
+  v2_ifaces_roles_save = { args = { roles = "anytbl" } },
+  v2_password_change = { args = { new_password = "anystr", current_password = "anystr?" } },
+  v2_lan = { args = {} },
+  v2_interfaces = { args = {} },
   -- Settings › Other lookouts: the owner confirms a box (its id at that address, url: its row's
   -- link; replace: the address that id is confirmed at now, to move it) or removes it from the
   -- header menu
@@ -270,6 +342,18 @@ function M.new(ctx)
     local names, why = sys.loadjson_checked(DATA .. "/names.json"); if not names then return nil, why end
     local name = a.name or ""
     if name == "" then names[a.mac] = nil else names[a.mac] = name end
+    -- Keep plain MAC keys readable by older releases. Save all edits in one write.
+    if a.device_type then names["type:" .. a.mac] = a.device_type ~= "auto" and a.device_type or nil end
+    if a.icon ~= nil then
+      names["icon:" .. a.mac] = a.icon ~= "" and a.icon or nil
+      if a.icon ~= "" then
+        local bytes = 0
+        for k, v in pairs(names) do
+          if type(k) == "string" and k:match("^icon:") and type(v) == "string" then bytes = bytes + #v end
+        end
+        if bytes > 256 * 1024 then return nil, "icons_full" end
+      end
+    end
     if not sys.writef(DATA .. "/names.json", json.stringify(names)) then return nil, "storage_write" end
     touch()
     return { ok = true, name = name }
@@ -415,6 +499,7 @@ function M.new(ctx)
     if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
+    if not ab.deny then return nil, "unsupported" end
     local ok, why = ab:deny(a.domain, a.block ~= false)
     if not ok then return nil, why or "domain" end
     return { ok = true, blocked = a.block ~= false }
@@ -923,6 +1008,51 @@ function M.new(ctx)
     touch()
     return { ok = true, paired = false }
   end
+
+  local V2 = function() return require "lookout.v2" end
+  function H.v2_ui_prefs_save(a) return V2().ui_prefs_save(a.prefs) end
+  function H.v2_speedtest_run() return V2().speedtest_run(cfg, BASE) end
+  function H.v2_wifi_save(a) return V2().wifi_iface_save(a) end
+  function H.v2_wifi_toggle(a) return V2().wifi_iface_toggle(a) end
+  function H.v2_wifi_del(a) return V2().wifi_iface_del(a) end
+  function H.v2_wifi_scan(a) return V2().wifi_scan(a.radio) end
+  function H.v2_wifi_uplink(a) return V2().wifi_uplink_set(a) end
+  function H.v2_lan_save(a) return V2().lan_save(a) end
+  function H.v2_lan_lease_del(a) return V2().lan_lease_del(a) end
+  function H.v2_fw_offload(a) return V2().firewall_offload_set(a) end
+  function H.v2_fw_fwd_del(a) return V2().firewall_fwd_del(a) end
+  function H.v2_sys_tz_save(a) return V2().system_tz_save(a) end
+  function H.v2_storage_cleanup() return V2().storage_cleanup() end
+  function H.v2_quick(a) return V2().quick_action(a) end
+  function H.v2_app_block(a) return V2().device_app_block(cfg, a) end
+  function H.v2_static_ip(a) return V2().device_static_ip(a) end
+  function H.v2_wol(a) return V2().device_wol(a) end
+  function H.v2_portfwd(a) return V2().device_portfwd(a) end
+  function H.v2_guest_create(a) return V2().wifi_guest_create(a) end
+  function H.v2_radio_set(a) return V2().wifi_radio_set(a) end
+  function H.v2_ssh_save(a) return V2().ssh_save(a) end
+  function H.v2_led_save(a) return V2().led_save(a) end
+  function H.v2_service_act(a) return V2().service_act(a) end
+  function H.v2_restart_svc(a) return V2().restart_svc(a) end
+  function H.v2_diag(a) return V2().diag_run(a) end
+  function H.v2_opkg_update() return V2().opkg_update() end
+  function H.v2_opkg_act(a) return V2().opkg_act(a) end
+  function H.v2_cron_set(a) return V2().cron_set(a) end
+  function H.v2_dev_live_cap(a) return V2().device_live_capture(cfg, a) end
+  function H.v2_syslog(a) return V2().syslog_get(a and a.lines) end
+  function H.v2_routes() return V2().routes_get() end
+  function H.v2_procs() return V2().procs_get() end
+  function H.v2_diag_probe() return V2().diag_probe() end
+  function H.v2_device_blocks() return V2().device_blocks_get(cfg) end
+  function H.v2_storage_pref_save(a) return V2().storage_pref_save(cfg, a) end
+  function H.v2_backup_restore(a) return V2().backup_restore(a) end
+  function H.v2_uplink_del(a) return V2().wifi_uplink_del(a) end
+  function H.v2_strict_blocking(a) return V2().strict_blocking_set(cfg, a) end
+  function H.v2_ifaces_roles() return V2().ifaces_roles_get(cfg) end
+  function H.v2_ifaces_roles_save(a) return V2().ifaces_roles_save(cfg, a) end
+  function H.v2_password_change(a) return V2().password_change(cfg, a) end
+  function H.v2_lan() return V2().lan_get() end
+  function H.v2_interfaces() return V2().interfaces_get() end
 
   return H
 end

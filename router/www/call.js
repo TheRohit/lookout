@@ -63,12 +63,53 @@ async function once(url, body, opt = {}) {
   }
   const rev = cleanRev(hdr('etag'));
   if (rev && opt.onRev) opt.onRev(rev);
-  if (opt.onMeta) opt.onMeta({ stale: hdr('x-lookout-stale') === '1', rev: rev || null, ev: hdr('x-lookout-ev') || null });
+  if (opt.onMeta) opt.onMeta({ stale: hdr('x-lookout-stale') === '1', rev: rev || null, ev: hdr('x-lookout-ev') || null, push: hdr('x-lookout-push') === '1' });
   if (r.status === 204) return { status: 204, j: null };
   const j = await r.json().catch(() => ({}));
+  // Aborting while the body is streaming must not turn a failed read into empty data.
+  if (init.signal?.aborted) throw new Failure('network');
   if (r.status === 401 && opt.signIn !== false) { if (authFn) authFn(); throw new Failure('auth', 'auth', 401, j); }
   if (!r.ok) throw new Failure(r.status === 401 ? 'auth' : 'refused', (j && typeof j.error === 'string' && j.error) || String(r.status), r.status, j);
   return { status: r.status, j: j && typeof j === 'object' ? j : {} };
+}
+
+// In-flight GET dedupe, short TTL cache for slow metadata ops, concurrency cap & 503 exponential backoff
+const TTL_OPS = {
+  storage_info: 12000, v2_interfaces: 10000, v2_firewall: 10000, dhcp_static: 12000,
+  wifi_ifaces: 8000, v2_metrics: 6000, v2_map_preview: 15000, speedtest: 8000,
+  device_blocks: 6000, ui_prefs: 15000, v2_sys_info: 30000, v2_lan: 10000,
+  v2_ssh: 15000, v2_led: 15000, v2_cron: 15000, v2_services: 12000, v2_ifaces_roles: 12000,
+};
+const INFLIGHT = new Map();
+const RESP_CACHE = new Map();
+const QUEUE = [];
+let activeV2 = 0;
+const MAX_V2_CONC = 2;
+const runQueued = fn => new Promise((resolve, reject) => {
+  const exec = () => {
+    activeV2++;
+    fn().then(resolve, reject).finally(() => {
+      activeV2--;
+      if (QUEUE.length && activeV2 < MAX_V2_CONC) QUEUE.shift()();
+    });
+  };
+  if (activeV2 < MAX_V2_CONC) exec();
+  else QUEUE.push(exec);
+});
+async function onceWithBackoff(url, body, opt) {
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { return await once(url, body, opt); }
+    catch (err) {
+      lastErr = err;
+      if (err && err.status === 503 && !body && attempt < 2) {
+        await wait(350 * Math.pow(2.2, attempt));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
 }
 
 async function call(endpoint, op, body, query, o = {}) {
@@ -76,14 +117,36 @@ async function call(endpoint, op, body, query, o = {}) {
   const q = o.rev ? { ...(query || {}), rev: o.rev } : query;
   const opt = endpoint === 'lt' ? { signIn: false, init: { headers: { accept: 'application/json' }, redirect: 'error' } }
     : { onRev: o.onRev, onMeta: o.onMeta, prefetched: o.prefetched };
-  let r = await once(url(op, q), body, opt);
-  if (r.status === 204) return null;
-  for (let n = 0; endpoint === 'x' && r.status === 202 && typeof r.j.queued === 'string'; n++) {
-    if (n >= C.QUEUED_TRIES * (o.long ? 6 : 1)) throw new Failure('timeout', 'queued');
-    await wait(C.QUEUED_EVERY);
-    r = await once(EP.x('result', { id: r.j.queued }));
+  if (o.signal) opt.init = { ...opt.init, signal: o.signal };
+  const isGet = !body;
+  const fullUrl = url(op, q);
+  const ttl = isGet && endpoint === 'x' && !o.rev && !o.force ? (TTL_OPS[op] || 0) : 0;
+  // Invalidate metadata cache on any mutating POST
+  if (!isGet && endpoint === 'x') RESP_CACHE.clear();
+  if (ttl > 0 && !o.prefetched) {
+    const hit = RESP_CACHE.get(fullUrl);
+    if (hit && Date.now() - hit.at < ttl) return hit.val;
   }
-  return r.j;
+  const canDedupe = isGet && endpoint === 'x' && !o.prefetched && !o.signal && op !== 'result' && op !== 'state' && op !== 'events';
+  if (canDedupe && INFLIGHT.has(fullUrl)) return INFLIGHT.get(fullUrl);
+  const doCall = async () => {
+    let r = await onceWithBackoff(fullUrl, body, opt);
+    if (r.status === 204) return null;
+    for (let n = 0; endpoint === 'x' && r.status === 202 && typeof r.j.queued === 'string'; n++) {
+      if (n >= C.QUEUED_TRIES * (o.long ? 6 : 1)) throw new Failure('timeout', 'queued');
+      await wait(C.QUEUED_EVERY);
+      r = await onceWithBackoff(EP.x('result', { id: r.j.queued }));
+    }
+    if (ttl > 0) RESP_CACHE.set(fullUrl, { at: Date.now(), val: r.j });
+    return r.j;
+  };
+  const useQueue = isGet && endpoint === 'x' && op !== 'state' && op !== 'events' && op !== 'result' && !o.prefetched;
+  const p = useQueue ? runQueued(doCall) : doCall();
+  if (canDedupe) {
+    INFLIGHT.set(fullUrl, p);
+    p.finally(() => INFLIGHT.delete(fullUrl));
+  }
+  return p;
 }
 
 async function follow(job, onStep, o = {}) {
@@ -112,7 +175,11 @@ const login = body => once(EP.x('login'), body, { signIn: false }).then(r => r.j
    (Cloud sync explains its own refusals) says that. Pages may pass sentences of their own for codes
    that mean something special where they are. */
 const SAY = {
+  erase_days_incomplete: "Some daily files could not be read or updated. Device history may remain in them. Check history storage and try again.",
+  erase_incomplete: "Some device history may remain. Check history storage and try again.",
   storage_read: "Could not read saved data. Check the storage drive and folder permissions.",
+  device_icon: "Choose a different PNG, JPEG or WebP image.",
+  icons_full: "Icon storage is full. Remove another device’s custom icon and try again.",
   storage_write: "Could not save changes. Check free space and folder permissions.",
   network: "The router isn't answering. Check that this device is on its network and try again.",
   timeout: "lookout didn't get to it. Check that lookout is running on the router (lookout status).",

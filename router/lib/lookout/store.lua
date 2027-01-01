@@ -66,6 +66,7 @@ local function on_removable(path)
   local m = M.mount_of(path, mounts())
   return m ~= nil and not ROOTISH[m.point] and not RAMFS[m.fstype] and not m.ro, m
 end
+M.on_removable = on_removable
 local function meant_removable(path) return path:match("^/mnt/") ~= nil or path:match("^/media/") ~= nil end
 
 ------------------------------------------------------------------ setup
@@ -108,7 +109,7 @@ end
 function M.mark()
   local f = S.path .. "/" .. M.MARKER
   local have = sys.readf(f)
-  if not have then sys.exec("mkdir -p " .. S.path); sys.writef(f, marker_id() .. "\n"); have = marker_id() .. "\n" end
+  if not have then sys.mkdir(S.path); sys.writef(f, marker_id() .. "\n"); have = marker_id() .. "\n" end
   S.marker_ok = have:gsub("%s+$", "") == marker_id()
   return S.marker_ok
 end
@@ -119,7 +120,7 @@ function M.lose(t)
   S.fallback, S.since = true, math.floor(t)
   S.ram_dir = cfg.run_dir .. "/data-usb-missing"
   sys.redirect(nil)
-  sys.exec("mkdir -p " .. S.ram_dir .. "/days " .. S.ram_dir .. "/crashes")
+  sys.mkdir(S.ram_dir .. "/days", S.ram_dir .. "/crashes")
   sys.redirect(S.path, S.ram_dir)
   M.publish()
 end
@@ -160,14 +161,15 @@ function M.attach(c)
   if st.mode == "ram" and type(st.snapshot_dir) == "string" and st.snapshot_dir == c.data_dir and type(st.path) == "string" then
     c.snapshot_dir, c.data_dir = st.snapshot_dir, st.path   -- ram mode: history lives in the run dir
   end
-  if st.redirect_from and st.redirect_to then sys.redirect(st.redirect_from, st.redirect_to) end
+  if st.redirect_from and st.redirect_to then sys.redirect(st.redirect_from, st.redirect_to)
+  elseif st.mode == "usb" then sys.redirect(nil) end
   return st
 end
 
 ------------------------------------------------------------------ ram mode snapshots
 local function snapfile() return (S.snapshot_dir or "") .. "/snapshot.tar.gz" end
 function M.restore()
-  if not S.snapshot_dir or not sys.exists(snapfile()) then sys.exec("mkdir -p " .. S.ram_dir); return false end
+  if not S.snapshot_dir or not sys.exists(snapfile()) then sys.mkdir(S.ram_dir); return false end
   sys.exec("mkdir -p " .. S.ram_dir .. " && tar -xzf " .. snapfile() .. " -C " .. S.ram_dir)
   return true
 end
@@ -197,8 +199,18 @@ function M.budget_tick(t, event)
 end
 
 ------------------------------------------------------------------ retention
+-- Inclusive local calendar window. Midnight minus whole 24-hour periods
+-- skips dates when a daylight saving change falls inside a long range.
+function M.first_day(t, days)
+  local d = sys.date("*t", t)
+  d.day, d.hour, d.min, d.sec, d.isdst = d.day - days + 1, 12, 0, 0, nil
+  return sys.date("%Y-%m-%d", sys.mktime(d))
+end
 local function short() return S.mode == "ram" or S.tier == "light" end
-function M.days() return tonumber(cfg and cfg.history_days) or (short() and 7 or 31) end
+function M.days()
+  local n = tonumber(cfg and cfg.history_days) or (short() and 7 or 31)
+  return S.fallback and math.min(n, 7) or n
+end
 function M.insights_days() return tonumber(cfg and cfg.insights_days) or (short() and 7 or 35) end
 
 ------------------------------------------------------------------ permissions

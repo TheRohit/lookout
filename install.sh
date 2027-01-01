@@ -1,7 +1,7 @@
 #!/bin/sh
 # lookout: install or upgrade with one command, run on the router as root:
 #
-#   wget -qO- https://lookout.rohitm.dev/install.sh | sh
+#   wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh
 #
 # (that address holds the copy published with the latest release; this file on main is the next
 # one.) It picks the right build for this router, checks it against SHA256SUMS and installs it:
@@ -17,7 +17,7 @@
 #                     nothing else (the dashboard's "Update now" keeps both releases this way)
 #
 # When the router cannot download over HTTPS, run it on a computer instead and name the router:
-#   curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
+#   curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh -s -- --to root@192.168.1.1
 # The computer downloads and checks the files, copies them over SSH, and this script runs on the
 # router with all its checks. LOOKOUT_SSH_OPTS replaces the default ssh options (which allow the
 # old ssh-rsa keys that the Airtel router's dropbear offers).
@@ -25,10 +25,10 @@
 # (what --download-to saved);
 # LOOKOUT_KIND=generic installs the standalone bundle even where packages would work.
 #
-# Downloads: from https://lookout.rohitm.dev (the project's own file store; the release workflow
+# Downloads: from https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist (the project's own file store; the release workflow
 # puts every release there: /latest/VERSION, /vX.Y.Z/<file>), else the latest release's files from
 # the repository's "dist" branch on raw.githubusercontent.com, which has this script as well
-# (.../TheRohit/lookout/dist/install.sh), for when the first address cannot be reached.
+# (.../rvcool5/Lookout-Mxv/dist/install.sh), for when the first address cannot be reached.
 # Never github.com/.../releases/download/...: that redirect has a header line over 4 KB, and
 # uclient-fetch (OpenWrt's wget) hangs on it. Never GitHub's API: it allows 60 requests an hour per
 # address, which homes behind one shared address (CGNAT) use up.
@@ -47,9 +47,9 @@ main() {
 set -eu
 
 V=
-REPO=https://github.com/TheRohit/lookout
-SITE=${LOOKOUT_SITE:-https://lookout.rohitm.dev}                              # every release
-RAW=${LOOKOUT_RAW:-https://raw.githubusercontent.com/TheRohit/lookout/dist}   # the latest one
+REPO=https://github.com/rvcool5/Lookout-Mxv
+SITE=${LOOKOUT_SITE:-https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist}                              # every release
+RAW=${LOOKOUT_RAW:-https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist}   # the latest one
 RESERVE=1024   # KB of flash that must stay free after installing
 LUCI=1
 UNINSTALL=0
@@ -250,6 +250,10 @@ esac
 # user sees: $QUIET) ----
 case $kind in
   apk|ipk)
+    if [ -x /etc/init.d/lookout-prep ]; then
+      /etc/init.d/lookout-prep enable >/dev/null 2>&1 || true
+      /etc/init.d/lookout-prep start >/dev/null 2>&1 || true
+    fi
     url=$(lookout url 2>/dev/null | head -n 1 || true)
     if [ "$(lookout _get setup.state 2>/dev/null || true)" = complete ]; then
       say "lookout $V is running: ${url:-run: lookout url}"
@@ -259,7 +263,8 @@ case $kind in
       [ -n "$code" ] && [ -n "$url" ] && say "  Open:        $url#setup=$code"
       [ -n "$code" ] && say "  Setup code:  $code"
       say "  Or run:      lookout setup"
-    fi ;;
+    fi
+    say "Tip: run 'lookout doctor' to check optional packages (ca-bundle, dnsmasq-full, conntrack, curl)." ;;
 esac
 return 0
 }
@@ -285,7 +290,7 @@ which_release() {
     return 0
   fi
   src=; rawv=
-  if latest_of "$SITE/latest/VERSION"; then
+  if [ "$SITE" != "$RAW" ] && latest_of "$SITE/latest/VERSION"; then
     src=site; [ -n "$V" ] || V=$latest
   elif latest_of "$RAW/VERSION"; then
     rawv=$latest
@@ -398,7 +403,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'lookout: %s\n' "$*" >&2; exit 1; }
 usage() { cat <<'EOF'
 lookout installer. On the router, as root:
-  wget -qO- https://lookout.rohitm.dev/install.sh | sh
+  wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh
 Options go after "sh -s --", for example: wget -qO- <link> | sh -s -- --uninstall
   --version X.Y.Z   install that release instead of the latest
   --no-luci         skip luci-app-lookout
@@ -432,7 +437,7 @@ fetch() {
     cp "$LOOKOUT_FROM/$1" "$tmp/$1" 2>/dev/null || die "$1 is not in $LOOKOUT_FROM; nothing was changed"
     return 0
   fi
-  if [ "$src" = site ] && dl "$SITE/v$V/$1" "$tmp/$1"; then return 0; fi
+  if [ "$src" = site ] && [ "$SITE" != "$RAW" ] && dl "$SITE/v$V/$1" "$tmp/$1"; then return 0; fi
   if [ -z "$rawv" ]; then
     if latest_of "$RAW/VERSION"; then rawv=$latest; else rawv=unknown; fi
   fi

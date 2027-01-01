@@ -12,10 +12,10 @@
 | Path | Role |
 |---|---|
 | `router/lookoutd.lua` | The collector: one 2 s cycle (10 s when nobody is watching), history, events, `state.json` (schema v2, [schema.md](schema.md)). |
-| `router/lib/lookout/` | `sys.lua` (the only module that touches the OS), `probes/` (read the system), `analytics/` (keep the state), `doctor.lua` (what works on this router), `profiles/` (the registry), `vendor/` (vendor-firmware code), `spool.lua` + `actions.lua` (requests from the unprivileged web server, run by the collector). |
+| `router/lib/lookout/` | `sys.lua` (the only module that touches the OS, including the monotonic `/proc/uptime` clock and strict HTTP framing), `uci.lua` (pure UCI and `/proc/net/route` parsers), `util.lua` (endianness-aware decoding, counter-wrap deltas, RFC 4291 IPv6 normalization), `probes/` (read the system, IEEE 802.11 through 6 GHz / Wi-Fi 7), `analytics/` (keep the state), `doctor.lua` (what works on this router), `profiles/` (the registry), `vendor/` (vendor-firmware code), `spool.lua` + `actions.lua` (requests from the unprivileged web server, run by the collector). |
 | `router/cli.lua` | The `lookout` command. |
-| `router/api.lua` | The JSON API behind the access key. |
-| `router/www/` | The UI. `icons.js` holds the app and provider logos. |
+| `router/api.lua` | The JSON API behind the access key (resolves IPv4, IPv6, and IPv4-mapped IPv6 viewers). |
+| `router/www/` | The UI: fully offline system fonts, zero external CDN/font requests. `icons.js` holds the app and provider logos. |
 | `packaging/` | The OpenWrt packages (`lookout`, `luci-app-lookout`) and the standalone install scripts. |
 | `worker/` | The optional history Worker (deploy your own). |
 | `dev/` | Mock server, test runner, package builds, fixture tools. |
@@ -28,11 +28,11 @@ dashboard open; history is written every 30 minutes and on a clean stop.
 | Data | Kept |
 |---|---|
 | Graphs, 1 hour / 1 day / 1 week / 1 month | 60 × 1 min / 144 × 10 min / 168 × 1 h / 120 × 6 h |
-| Daily usage per device (Logs) | 31 days |
+| Daily usage per device (Logs) | 31 days by default, up to 365 on USB |
 | Per-device 24-hour chart | 24 hours |
 | Events | last 400 |
 | Crash records | last 10 |
-| Insights and data map, per day | 35 days (a year with the cloud log and [history Worker](../worker/README.md)) |
+| Insights and data map, per day | 35 days by default, up to a year on USB or with [cloud sync](cloud-sync.md) |
 | Live connections | last 80, in RAM |
 
 ## Install details

@@ -32,7 +32,7 @@
 --   lan_pattern(ip, mask) -> Lua pattern matching addresses in the LAN (e.g. "^10%.0%.0%.")
 --   public(cfg) -> the JSON-safe view written to config.json
 --   FEATURES, set_feature(base, key, value) -> true, "uci" | "file" | nil, reason   (api.lua op=features)
---   read_features(base) -> { per_device_domains = bool | nil, update_check = bool | nil }
+--   read_features(base) -> { per_device_domains = bool | nil, performance = bool | nil, update_check = bool | nil }
 local sys = require "lookout.sys"
 local M = {}
 
@@ -54,34 +54,9 @@ M.DEFAULTS = {
 }
 
 ------------------------------------------------------------------ parsers
-local function unquote(v)
-  v = v:match("^%s*(.-)%s*$")
-  local q = v:sub(1, 1)
-  if (q == "'" or q == '"') and v:sub(-1) == q then return v:sub(2, -2) end
-  return v
-end
-
--- `uci -q show <config>`:  firewall.lan=zone / firewall.lan.name='lan' /
--- dhcp.@dnsmasq[0]=dnsmasq / wireless.x.ifname='phy0-ap0' 'phy1-ap0' (lists)
-function M.parse_uci_show(text)
-  local out, byname = {}, {}
-  for line in (text or ""):gmatch("[^\n]+") do
-    local sec, val = line:match("^[^.=]+%.([^.=]+)=(.*)$")
-    if sec then
-      local s = { type = val, name = not sec:match("^@") and sec or nil, o = {} }
-      out[#out + 1] = s; byname[sec] = s
-    else
-      local sec2, k, v = line:match("^[^.=]+%.([^.=]+)%.([^.=]+)=(.*)$")
-      local s = sec2 and byname[sec2]
-      if s then
-        local items = {}
-        for q in v:gmatch("'([^']*)'") do items[#items + 1] = q end
-        if #items > 1 then s.o[k] = items else s.o[k] = items[1] or unquote(v) end
-      end
-    end
-  end
-  return out
-end
+local uci = require "lookout.uci"
+M.parse_uci_show = uci.parse_uci_show
+M.parse_proc_route = uci.parse_proc_route
 
 ------------------------------------------------------------------ profiles
 -- a profile with `extends = "<id>"` takes every field it does not set from that profile
@@ -274,28 +249,6 @@ function M.lan_pattern(ip, mask)
   return "^" .. table.concat(p, "%.") .. "%."
 end
 
--- /proc/net/route: "Iface Destination Gateway Flags RefCnt Use Metric Mask ..." with addresses as
--- little-endian hex. The IPv4 default route with the lowest metric: { ifname, gateway }; gateway
--- is nil on a point-to-point link (PPP). nil when there is no default route (the line is down).
-function M.parse_proc_route(text)
-  local best
-  for line in (text or ""):gmatch("[^\n]+") do
-    local ifn, dst, gw, flags, _, _, metric, mask = line:match("^(%S+)%s+(%x+)%s+(%x+)%s+(%x+)%s+(%d+)%s+(%d+)%s+(%d+)%s+(%x+)")
-    flags = tonumber(flags or "", 16)
-    if ifn and #dst == 8 and tonumber(dst, 16) == 0 and tonumber(mask, 16) == 0 and flags and flags % 2 == 1 then
-      metric = tonumber(metric) or 0
-      if not best or metric < best.metric then
-        local g
-        if #gw == 8 and tonumber(gw, 16) ~= 0 then
-          g = string.format("%d.%d.%d.%d", tonumber(gw:sub(7, 8), 16), tonumber(gw:sub(5, 6), 16), tonumber(gw:sub(3, 4), 16), tonumber(gw:sub(1, 2), 16))
-        end
-        best = { ifname = ifn, gateway = g, metric = metric }
-      end
-    end
-  end
-  return best
-end
-
 -- What can be seen right now about this box's place in the network:
 --   "ap"      the default route leaves through the LAN side (another router is the gateway)
 --   "router"  an internet link of its own is up
@@ -348,12 +301,8 @@ function M.topology_remember(cfg, mode)
 end
 
 -- an interface's own IPv4 address and prefix length, where there is no netifd to ask
-local addr_of
-function M.addr_of(ifname) return addr_of(ifname) end
-addr_of = function(ifname)
-  local o = sys.sh("ifconfig " .. ifname)
-  local ip, mask = o:match("inet addr:(%S+)"), o:match("Mask:(%S+)")
-  if not ip then ip, mask = sys.sh("ip -4 addr show dev " .. ifname):match("inet (%d+%.%d+%.%d+%.%d+)/(%d+)") end
+function M.addr_of(ifname)
+  local ip, mask = require("lookout.probes.net_proc").addr_of(ifname)
   return ip, prefixlen(mask)
 end
 
@@ -403,6 +352,7 @@ local function sections_to_flat(secs)
       if port and port >= 1 and port <= 65535 and port == math.floor(port) then f.server_port = port end
     elseif s.type == "features" then
       if o.per_device_domains and o.per_device_domains ~= "" then f.per_device_domains = truthy(o.per_device_domains) end
+      if o.performance and o.performance ~= "" then f.performance = truthy(o.performance) end
       -- '0': the router never asks the download site whether a newer lookout is out (update.lua)
       if o.update_check and o.update_check ~= "" then f.update_check = truthy(o.update_check) end
     elseif s.type == "dns" then
@@ -570,7 +520,7 @@ function M.load(o)
     -- a profile's fixed LAN address is the router-mode one; an access point is usually given
     -- another address to fit the main router's network
     if cfg.lan and src.lan_ip == "profile" then
-      local ip, mask = addr_of(cfg.lan)
+      local ip, mask = M.addr_of(cfg.lan)
       if ip then cfg.lan_ip, cfg.lan_mask, src.lan_ip, src.lan_mask = ip, mask or cfg.lan_mask, "auto", "auto" end
     end
   end
@@ -606,7 +556,7 @@ function M.setup_complete(cfg) return cfg.setup_state == nil or cfg.setup_state 
 ------------------------------------------------------------------ features (Settings switches)
 -- Switches the dashboard may change (api.lua op=features), with their type. Stored as options of
 -- `config features 'features'` in lookout's settings (settings.lua). lookoutd re-reads them on reload.
-M.FEATURES = { per_device_domains = "boolean", update_check = "boolean" }
+M.FEATURES = { per_device_domains = "boolean", performance = "boolean", update_check = "boolean" }
 
 -- persist one feature switch; returns true, "uci" | "file", or nil, reason
 function M.set_feature(base, key, value)

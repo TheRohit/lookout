@@ -26,11 +26,11 @@ local function check(kind, mode, fixture, opts)
   local snap = G.snapshot(r)
   local v2
   if kind == "native" then v2 = G2.split(snap, r) end
-  local d = G.diff(golden, snap, kind == "native" and NORM or nil)
+  local d = kind == "native" and G2.diff_mxv(golden, snap, NORM) or G.diff(golden, snap)
   if v2 then
     local g2 = G.load(T.ROOT .. "/" .. G2.DIR .. "/" .. mode)
     T.ok(next(g2) ~= nil, "v2 golden files exist for " .. mode)
-    for _, x in ipairs(G.diff(g2, v2)) do d[#d + 1] = "v2: " .. x end
+    for _, x in ipairs(G2.diff_mxv(g2, v2, nil, true)) do d[#d + 1] = "v2: " .. x end
   end
   G.cleanup(r)
   if #d > 0 then error(#d .. " difference(s):\n  " .. table.concat(d, "\n  "), 0) end

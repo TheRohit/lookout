@@ -127,7 +127,7 @@ function M.rss_kb(sys, name)
   local pid = (sys.sh("pidof " .. name) or ""):match("^%s*(%d+)")
   if not pid then return nil end
   local st = sys.readf("/proc/" .. pid .. "/status") or ""
-  return tonumber(st:match("VmRSS:%s*(%d+)")) or 0
+  return tonumber((st:match("VmRSS:%s*(%d+)"))) or 0
 end
 
 function M.overlay_free_kb(sys)

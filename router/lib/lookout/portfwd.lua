@@ -64,7 +64,7 @@ end
 local function ports(spec)
   local a, b = tostring(spec):match("^(%d+)[%-:](%d+)$")
   a, b = tonumber(a), tonumber(b)
-  if not a then a = tonumber(tostring(spec):match("^(%d+)$")) end
+  if not a then a = tonumber((tostring(spec):match("^(%d+)$"))) end
   if not a or a < 1 or a > 65535 then return nil end
   if b and (b <= a or b > 65535) then b = nil end
   return a, b

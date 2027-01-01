@@ -1,12 +1,12 @@
 import { createGetUrl } from 'fumadocs-core/source';
 
-export const appName = 'Lookout';
+export const appName = 'Lookout Mxv';
 export const docsRoute = '/docs';
 export const docsImageRoute = '/og/docs';
 
 export const gitConfig = {
-  user: 'TheRohit',
-  repo: 'lookout',
+  user: 'rvcool5',
+  repo: 'Lookout-Mxv',
   branch: 'main',
 };
 

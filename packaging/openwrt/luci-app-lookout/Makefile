@@ -19,7 +19,7 @@ define Package/luci-app-lookout
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=LuCI link and shared login for the lookout dashboard
-  URL:=https://github.com/TheRohit/lookout
+  URL:=https://github.com/rvcool5/Lookout-Mxv
   PKGARCH:=all
   DEPENDS:=+lookout +luci-base +rpcd
 endef

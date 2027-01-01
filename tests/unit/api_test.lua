@@ -2,11 +2,11 @@
 -- cookie under the new name, and the old nd_key cookie accepted once and replaced (rename-shim).
 local T = ...
 
-local function api(env, state, files, body, old)
+local function api(env, state, files, body, old, extra)
   local tmp = T.tmpdir()
   local base, run = tmp .. "/base", tmp .. "/run"
   os.execute("mkdir -p " .. base .. "/data " .. run)
-  T.writef(base .. "/lookout.conf", "config lookout 'main'\n\toption profile 'airtel-aot5222zy'\n\toption run_dir '" .. run .. "'\n")
+  T.writef(base .. "/lookout.conf", "config lookout 'main'\n\toption profile 'airtel-aot5222zy'\n\toption run_dir '" .. run .. "'\n" .. (extra or ""))
   T.writef(base .. "/data/key", "k3y\n")
   T.writef(run .. "/state.json", state or '{"v":1,"devices":[]}')
   for k, v in pairs(files or {}) do T.writef(run .. "/" .. k, v) end
@@ -87,6 +87,14 @@ T.test("api: op=perf serves perf.json and asks the collector to keep it fresh; p
   T.match(api({ QUERY_STRING = "op=perf", HTTP_COOKIE = "lookout_key=k3y" }, nil, { ["perf.json"] = doc }, nil, { "perf.json" }), '{"pending":true,"v":1}$')
 end)
 
+T.test("api: disabled performance ignores an old reading and never requests a scan", function()
+  local out, viewer, _, want = api({ QUERY_STRING = "op=perf", HTTP_COOKIE = "lookout_key=k3y" }, nil,
+    { ["perf.json"] = '{"v":1,"t":123}' }, nil, nil, "config features 'features'\n\toption performance '0'\n")
+  T.match(out, "^Status: 200 OK")
+  T.match(out, '"disabled":true')
+  T.ok(not viewer and not want, "neither viewer nor perf.want touched")
+end)
+
 T.test("api: op=doctor serves doctor.json, 404 before the first run", function()
   T.match(api({ QUERY_STRING = "op=doctor", HTTP_COOKIE = "lookout_key=k3y" }), "^Status: 404")
   local out = api({ QUERY_STRING = "op=doctor", HTTP_COOKIE = "lookout_key=k3y" }, nil, { ["doctor.json"] = '{"v":1,"checks":[]}' })
@@ -132,6 +140,17 @@ T.test("api: op=features stores per_device_domains and asks the collector to rel
   T.match(r.conf, "config features 'features'\n\toption per_device_domains '0'\n\nconfig network 'n'\n\toption isp_name 'X'\n")
 end)
 
+T.test("api: performance can be disabled and enabled without changing site lists", function()
+  for _, on in ipairs({ false, true }) do
+    local r = features('{"performance":' .. tostring(on) .. '}', {
+      extra = "config features 'features'\n\toption per_device_domains '1'\n" })
+    T.match(r.out, "^Status: 200 OK")
+    T.match(r.conf, "option performance '" .. (on and "1" or "0") .. "'")
+    T.eq(r.read, true)
+    T.ok(r.reload, "reload requested")
+  end
+end)
+
 T.test("api: op=features validates and needs the key and POST", function()
   local function refused(body, opts, status, why)
     local r = features(body, opts)
@@ -142,6 +161,7 @@ T.test("api: op=features validates and needs the key and POST", function()
   end
   refused('{"per_device_domains":"yes"}', nil, "400", "must be a boolean")
   refused('{"per_device_domains":1}', nil, "400", "must be a boolean")
+  refused('{"performance":"false"}', nil, "400", "must be a boolean")
   refused('{"sites":true}', nil, "400", "unknown feature")
   refused('{}', nil, "400", "no feature")
   refused('{"per_device_domains":true}', { key = "nope" }, "401")
@@ -293,9 +313,23 @@ T.test("api: distinguish missing history, unreadable history and failed room wri
   T.eq(ex2, false); T.eq(w2, "unreadable")
   local ex3 = sys.exists_checked(S.data .. "/names.json")
   T.eq(ex3, true)
-  -- writef_private also returns false when tmp path cannot be written
-  os.execute("mkdir -p " .. S.data .. "/secret.tmp")
-  T.eq(sys.writef_private(S.data .. "/secret", "x"), false)
+  -- A private write owns only the temporary file it created.
+  local private = S.data .. "/secret"
+  local tmp = private .. "." .. sys.getpid() .. ".tmp"
+  os.execute("mkdir -p " .. tmp)
+  T.ok(sys.writef_private(private, "x"))
+  T.eq(sys.lstat(tmp).type, "dir")
+  os.execute("rmdir " .. tmp)
+  local other = private .. "." .. (sys.getpid() + 1) .. ".tmp"
+  T.writef(other, "in flight")
+  T.ok(sys.writef_private(private, "complete"))
+  T.eq(sys.readf(other), "in flight")
+  T.eq(sys.lstat(private).modestr, "rw-------")
+  T.writef(tmp, "occupied")
+  T.ok(sys.writef_private(private, "replacement"))
+  T.eq(sys.readf(tmp), "occupied")
+  T.eq(sys.readf(private), "replacement")
+  T.eq(sys.lstat(private).modestr, "rw-------")
   -- setup_api.firstdata reports unreadable hist.json distinctly from waiting for first save
   local SA = require "lookout.setup_api"
   local fd1 = SA.firstdata({ run_dir = S.run, data_dir = S.data }, {}, nil, nil)
@@ -318,11 +352,38 @@ T.test("api: distinguish missing history, unreadable history and failed room wri
   os.execute("rm -rf " .. S.tmp)
 end)
 
+T.test("api: a device icon stays through a rename and clears separately through the spool", function()
+  local S, json = site(), require("lookout.sys").json
+  local mac, png = "02:00:5e:00:00:01", "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAZElEQVR4nO3PMQ0AIADAMCQhC_0YABEcDcmO_d2Ya5-fGxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWhAAxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWjAaxeV0NJLd7ddhAAAAABJRU5ErkJggg=="
+  local function icons()
+    local _, status, body = S.call("device_icons")
+    T.eq(status, "200")
+    return json.parse(body).icons
+  end
+  T.eq(select(2, S.call("device_icons", nil, { HTTP_COOKIE = "" })), "401")
+  T.eq(select(2, S.call("rename", json.stringify({ mac = mac, name = "TV", icon = png }))), "200")
+  T.same(icons(), { [mac] = png })
+  S.call("rename", json.stringify({ mac = mac, name = "Screen" }))
+  T.same(icons(), { [mac] = png })
+  for _, bad in ipairs({ "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8_9hAAAAGUlEQVR4nGMwyPj0nxLMMGrAqAGjBgwXAwAdu4kfOp2sAAAAAABJRU5ErkJggg==", png .. "!!!!", png .. string.rep("a", 13312), true }) do
+    T.eq(select(2, S.call("rename", json.stringify({ mac = mac, icon = bad }))), "400")
+  end
+  T.same(icons(), { [mac] = png })
+  T.eq(select(2, S.spooled("rename", json.stringify({ mac = mac, name = "Screen", icon = "" }))), "202")
+  S.collector()
+  T.same(icons(), {})
+  T.same(json.parse(T.readf(S.data .. "/names.json")), { [mac] = "Screen" })
+  os.execute("rm -rf " .. S.tmp)
+end)
+
 T.test("api: write actions as root run in the request (tarball path)", function()
   local S = site()
   local _, st, body = S.call("rename", '{"mac":"02:00:5E:00:00:01","name":"TV <x>"}')
   T.eq(st, "200"); T.same(require("lookout.sys").json.parse(body), { ok = true, name = "TV x" })
   T.same(require("lookout.sys").loadjson(S.data .. "/names.json"), { ["02:00:5e:00:00:01"] = "TV x" })
+  _, st = S.call("rename", '{"mac":"02:00:5E:00:00:01","name":"","device_type":"camera"}')
+  T.eq(st, "200")
+  T.same(require("lookout.sys").loadjson(S.data .. "/names.json"), { ["type:02:00:5e:00:00:01"] = "camera" })
   T.eq(S.pending(), 0, "nothing queued")
   _, st, body = S.call("wifi_save", '{"room":"Hall","only":true,"band":"5","sig":-50}')
   T.eq(st, "200"); T.match(body, '"n":"Hall"')
@@ -643,4 +704,32 @@ T.test("api: op=wifi reads local station from collector wifi-live.json in spoole
   T.eq(j2.mac, MAC)
   T.ok(j2.sta ~= nil and j2.sta.sig == -58, "falls back to state.json on first poll")
   os.execute("rm -rf " .. S.tmp)
+end)
+
+T.test("api: authenticated USB history pages follow the drive across reconnects", function()
+  local sys = require "lookout.sys"
+  local S = site()
+  local conf = S.base .. "/lookout.conf"
+  T.writef(conf, T.readf(conf) .. "config history 'history'\n\toption insights_days '365'\n")
+  T.writef(S.run .. "/ins.json", '{"days":{},"out":[]}')
+  sys.mkdir(S.data .. "/ins-days")
+  local day = sys.date("%Y-%m-%d", sys.time() - 100 * 86400)
+  local path = S.data .. "/ins-days/" .. day .. ".json"
+  T.writef(path, '{"day":{"rx":123},"out":[]}')
+  local call = inproc(S.base)
+  local function get(op) return call({ QUERY_STRING = "op=" .. op, HTTP_COOKIE = "lookout_key=k3y" }) end
+  local op = "ins_archive&from=" .. day
+  T.eq(call({ QUERY_STRING = "op=" .. op }), "401 Unauthorized")
+  T.eq(get("ins_archive&from=bad"), "400 Bad Request")
+  T.writef(S.run .. "/store.json", '{"mode":"usb","fallback":true}')
+  T.eq(get(op), "503 Service Unavailable")
+  local _, j, r = get("ins")
+  T.eq(j.local_days, nil)
+  T.writef(S.run .. "/store.json", '{"mode":"usb","fallback":false}')
+  local status, current = get("ins&rev=" .. r.headers.ETag:gsub('"', ''))
+  T.eq(status, "200 OK"); T.eq(current.local_days, 365); T.eq(current.archive, true)
+  local st, page = get(op)
+  T.eq(st, "200 OK"); T.eq(page.days[day].rx, 123); T.eq(S.pending(), 0)
+  T.writef(path, "{broken")
+  T.eq(get(op), "503 Service Unavailable")
 end)

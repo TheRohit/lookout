@@ -3,6 +3,252 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 2.0.0 (2027-01-01)
+
+Major portal release introducing customizable multi-page Bento layouts, router-level & per-device app blocking, a built-in OpenWrt admin suite, unified `LK_CHARTS`, redesigned VPN/Topology/Device Detail/Channel Analysis views, and full OpenWrt `24.10` (`opkg`/`.ipk`) + `25.12+` (`apk`/`.apk`) portability.
+
+> **Baseline carried forward from `v1.0.6`**: built-in `httpd.lua` web server, delta/SSE live updates, `.sen` privacy redaction, `#pfRedactChk` in-memory diagnostics redaction toggle, `Home country (auto)` timezone detection, and flat collector memory management.
+
+### New Features
+- **Router-Level & Per-Device App Blocking**:
+  - `dnsmasq-full` `conf-dir` auto-discovery (OpenWrt 24.10 `ujail`-safe) with collision-proof shared `inet lookout_devblk` `d4_<id>` / `d6_<id>` `nftables` sets and synchronous startup `reapply_blocks()`.
+  - `Strong Blocking` (`v2_strict_blocking`) for DNS/DoT/DoH bypass prevention (redirects IPv4/IPv6 port 53, rejects outbound port 853, blocks DoH/Private Relay canaries).
+  - 3-column App Blocker UI: `Active Apps`, `Popular / General Apps` with exact multi-domain grouping (e.g., YouTube 8 domains, Reddit 10 domains), and `App Categories` (`Messenger`, `Streaming`, `Social`, `Gaming`, `AI`) with partial states and expandable `Show domains`.
+  - Custom domain blocking with infrastructure/connectivity-check warnings, grouped `Active Blocked Apps` widget with a single header `Manage` button, optimistic pending chip spinners, and direct per-device unblock.
+  - Integrated `Allowed Domains` and `Blocked Devices` management.
+- **LuCI Companion & Built-In OpenWrt Admin Suite**:
+  - `luci-app-lookout` companion (`Status → lookout` one-time `rpcd` handoff login), updated `rvcool5/Lookout-Mxv` package URLs, `rpcd` reload in `postinst`/`postrm`, and `.ipk` + `.apk` builds.
+  - `51` `v2_*` backend ops across `17` dedicated routes: `Interfaces & DNS`, `Wi-Fi & Repeater`, `LAN & DHCP`, `Channel Analysis`, `Package Manager` (`opkg`/`apk`), `Router Access (SSH Dropbear)`, `Processes & Performance`, `Diagnostics & Doctor`, `Backup & Reset`, `Speedtest`, `LAN Speed`, `Ad Blocking`, `VPN`, and `Remote Access`.
+- **Customizable Multi-Page Widget Engine & Theme Studio**:
+  - 3-section `Customize` modal (`Active on this page`, collapsed `More widgets for this page`, and `From other pages`), live drag-and-drop / width (`1/4`–`Full`) / height (`Short`/`Med`/`Tall`) on-canvas editing, `xPage: true` cross-page portability, independent `dev_kpi` / `dev_toolbar` / `dev_list` toggles, `ui-prefs.json` server persistence, `pruneOffCrossPage()`, `sanitizeLayouts()`, and atomic `Reset All Layouts`.
+  - Live theme presets (`Forest/Emerald`, `Sunset`, `Berry/Amethyst`, `Ocean/Blue`, `Aurora`, `Midnight Neon`) with automatic green-hue `--lk-ul-color` indigo contrast (`#6366f1` light / `#818cf8` dark) so Download and Upload remain distinct on every theme.
+  - Custom `Interface Roles` labels.
+- **Unified `window.LK_CHARTS` Engine (`kit.js`)**: Zero-dependency Fritsch-Carlson monotone cubic splines with bounds clamping, `niceMax()` Y-axis ticks, soft vertical area gradients, hairline dashed grids, circular HTML overlay live-head dots, and frosted crosshair hover tooltips.
+- **Control Center `Quick Actions`**: `Wi-Fi`, local client-side password-only `Wi-Fi QR` modal (scannable with Privacy Eye on), `Guest Wi-Fi` timer toggle, `Pause Internet`, and `Reboot`.
+- **VPN Rolling Activity Graph**: Client-side `window.__vpnHist` 60-sample rolling `Tunnel Activity` graph (with linear segment guard when `< 4` samples) and proportional `Total Usage Split` RX/TX bar.
+- **Boot-Time `lookout-prep` & Extended `lookout doctor`**: `/etc/init.d/lookout-prep` ensures `dns.log` permissions and inode/fd attachment before `dnsmasq`, enabled automatically in `postinst` and `install.sh`, alongside expanded `lookout doctor` package and invariant checks.
+
+### Redesigned & Upgraded vs. v1.0.6
+- **`VPN Connections`**: Constrained `1040px` Apple Settings / Tailscale layout with single-row mobile header, 4 floating metric pills, compact `Kill Switch` capsule, right-aligned `VPN DNS` toggle on desktop & mobile, and live rolling throughput.
+- **`Topology`**: Seamless `112px` `topoFlowTier` loop scaling up to `~193 px/s` for heavy traffic, dot-grid background, deduplicated headers, and wrapped responsive legend.
+- **`Device Detail`**: Rolling 24h `Traffic History` from `d.act` 15-minute buckets with IST-safe even 6-hour X-axis ticks (`[0, 6, 12, 18, 23]`); bottom-anchored `Last 24 Hours` Activity vs. Signal (`dBm`); contained `76px` `Device Statistics` sparkline + `2×2` KPIs + segmented Signal Quality bar.
+- **`Channel Analysis` & Navigation**: Real dual-band channel scoring, custom picker, unified `Apply Recommended` buttons, floating transparent `Client Devices` toolbar + anchored `#fpane`, floating mobile sub-tab pills, deduplicated `Performance` Overview/Thermal cards, `2×2` `ISP Uptime & Score`, and `1fr` `Who runs the servers`.
+
+### Security & Hardening
+- **`backup_restore()` traversal validation**: Rejects leading `/`, `..`, control chars, and paths outside `etc/config/` or `etc/lookout/` via `tar tzf`.
+- **HTTP security headers**: Added `Referrer-Policy: no-referrer` alongside `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, CSRF headers, constant-time auth + backoff, `/dev/urandom` sessions, and `HttpOnly; SameSite=Strict` cookies.
+- **Transport notice**: Plain LAN HTTP is not encrypted in transit; use an SSH tunnel, WireGuard, Tailscale, or an HTTPS reverse proxy for remote access.
+
+### Cross-Router OpenWrt 24.10 & 25.12 Portability
+- Dynamic `opkg`/`.ipk` and `apk`/`.apk` auto-detection across `doctor.lua`, `v2.lua`, `update.lua`, and `install.sh`.
+- Removed single-router assumptions (hardcoded hostname, `/srv/lookout` cron paths, legacy `TheRohit/lookout` URLs while preserving `PKG_MAINTAINER` upstream credit).
+
+### Bug Fixes
+- Fixed blank unrecoverable page after blocking an app in Per-Device Overview (`drawDetail()` `try/finally` visibility guard, isolated redraw `try/catch`, unconditional `.view.on` enforcement) and sticky `#xtip` dismissal on `pointerdown`/`click`.
+- Fixed blank VPN page at `/vpn#tools/vpn` (normalized SPA route to `/#tools/vpn`, placeholder replacement guard, `close()` timer/drawn cleanup, and immediate post-mutation `load(true)` refresh).
+- Fixed Dashboard/Device Detail `blk_*` widgets leaking into `Client Devices` (`ensurePageWidgets` & `applyPageLayout` ignore `#detail`/`.v2-ab-cols`, `sanitizeLayouts()` strips untagged `blk_*` while preserving explicit `xPage: true`).
+- Fixed `Settings → Access & Privacy` card shuffle, `Device Statistics` sparkline overflow onto KPI tiles, and `Forest/Emerald` DL/UL green-on-green clash.
+- Fixed GitHub update checker `fetch failed (2048)` (`M.API` `releases/latest` primary, explicit `User-Agent`/`Accept`, wait-status decoding, prerelease-aware semver `2.0.0-r1 == 2.0.0 > v1.0.6`).
+- Fixed `Map` solid semantic bar fills, front-hemisphere globe clipping + offset-aligned DOM pins, and reconciled `Abroad %` between hero legend and `Who carries it`.
+- Fixed `Insights` oversized red `X` icon (`svg:not(.si)` + `12px` lock) and `Evenings` bottom padding + `12p` noon label.
+- Skipped redundant `$SITE/v$V/$1` probes in `install.sh` when `SITE == RAW`.
+
+## 1.0.6 (2026-12-22)
+
+### Upstream v2.1.1 Merge, Diagnostics Redaction, Auto Home Country & UI Polish
+- **Upstream Lookout v2.1.1 Merge**: Integrated upstream `TheRohit/lookout` through v2.1.1, including `device-rules.js`, `identity.js`, `erase_all_history`, VPN `connectionDetails`, and `.sen` redaction classes.
+- **In-Memory 30s Diagnostics Redaction Toggle**: Added `#pfRedactChk` (checked by default, persisted in `localStorage`, zero flash writes) to redact sensitive identifiers in 30-second diagnostic captures.
+- **Fast `Home country (auto)` Timezone Detection**: Instantly maps router timezones (e.g., `Asia/Kolkata` → India) for the map's home country without waiting on external lookups.
+- **Restored Lookout Mxv UI Polish**:
+  - Restored `Lookout Mxv` branding, `svg.brand` visibility, and synchronous icon decoding (`decoding="sync"`).
+  - Fixed the unsized search `<svg>` black circle artifact and restored the floating Filters popover.
+  - Fixed the `mdLine()` blank device page bug and added bottom-dock scroll clearance (`calc(110px + var(--sab))`).
+  - Added left Y-axis chart gutters with `HH:MM:SS` ticks and a labeled Device Statistics `Realtime Throughput` section.
+  - Moved the device MAC address inline in the Device Detail hero subtitle (`Type · IP · MAC`) with `.sen` privacy redaction and `mono` styling, removing the separate row below the Live pill.
+  - Improved topology connector contrast and routing, with live color-coded traffic flow dots along active links (`>= 10 KB/s`) in light and dark modes.
+  - Upgraded **Client Devices** to a single-row search/filter/sort toolbar with active filter count badge and a responsive 5-column directory table (**Device**, **Connection & Signal**, **Ping**, **Live Speed**, **Data Today**).
+  - Restored the **Lookout Mxv** README, screenshots, docs-site links, and live GitHub Pages demo (`rvcool5/Lookout-Mxv`).
+  - Restored the VPN Live Statistics sidebar and compact 2-column Device Controls VPN layout.
+  - Defaulted Settings to the System section with a red `Reset Data` button.
+
+## 1.0.5.4
+
+### OpenWrt 25.12 (`apk`) Packages, 3-Card Performance Overview, Network Diagnostics Tab & 30s Capture
+- **OpenWrt 25.12 (`apk`) Support**: Built and published native `lookout-1.0.5.4-r1.apk` and `luci-app-lookout-1.0.5.4-r1.apk` packages alongside OpenWrt 24.10 `lookout_1.0.5.4-r1_all.ipk`, verified in `SHA256SUMS` for one-line `install.sh` and OTA updates
+- **3-Card Performance Overview**: Arranged the top row as a responsive 3-column grid (**Processor Overview**, **Memory Overview**, and **Network Diagnostics Overview**) on desktop that stacks cleanly on mobile
+- **Dedicated Network Diagnostics Tab**: Unified **Processor**, **Memory**, and **Network Diagnostics** segmented controls with **Network Health & Latency Diagnostics** shown exclusively under **Network Diagnostics**
+- **30-Second Router Diagnostics Capture**: Added **Capture Router Diagnostics (30s)** with a live countdown banner, progress bar, and automatic `.txt` report download in browser RAM with zero router flash writes
+- **Responsive Mobile Tab Strip**: Styled single-device tabs (`Overview` through `Connectivity Logs`) as a single horizontal scrollable pill row on mobile
+
+## 1.0.5.3
+
+### Performance Diagnostics Toggle, 30s Capture & OTA Reliability
+- Added Network Health & Latency Diagnostics toggle next to Processor and Memory controls on Performance
+- Placed Network Health & Latency Diagnostics Overview alongside Processor and Memory overviews
+- Added 30-second live diagnostic capture with countdown and one-click Download report button for sharing or AI analysis
+- Hardened `install.sh` and 4-part version handling for `1.0.5.3` OTA upgrades from `1.0.5.2`
+
+## 1.0.5.2
+
+### Live Diagnostics & UI Enhancements
+- Added live router and per-device Link & Latency Diagnostics (`diagnostics.lua`) with anti-flap hysteresis
+- Added 2x2 Latency vs. Wi-Fi Link alert and incident grids on Performance
+- Added side-by-side non-overlapping Link & Latency Health summary card on Dashboard with mobile reading order
+- Added Device Link & Latency Diagnostics card on single-device pages
+- Updated Insights daily chart heading to Daily ISP Uptime & Evening Ping and enlarged floating dock targets
+- Enabled 4-part SemVer (`1.0.5.2`) parsing in `update.lua` for Lookout-Mxv version tracking and OTA checks
+
+---
+
+# Upstream Releases Merged (through v2.1.1)
+
+## 2.1.1: steady collector memory
+
+### Fixed
+
+- The collector's memory no longer creeps up over the day on busy routers. The data map's
+  server list is capped and drops servers unused for 30 minutes even with the map closed (it
+  could reach several MB); the location cache takes about a quarter of the memory; a finished
+  Insights day reopened at midnight is packed again within a minute; "using now" lookups are
+  dropped after 10 minutes for wired and IPv6 devices too; and Lua frees memory sooner
+  on routers over 128 MB (peak heap about 1.4 MB lower in a 7.5 MB model, for about 14% more
+  collector time per MB). On a 512 MB test router the collector held at 13.3 MB through
+  midnight, where 2.1.0 had grown to 17.3 MB.
+- `memdump.json` also counts the address cache, the map's server list and probe results,
+  "using now" devices, today's per-device domains, and splits RSS into anonymous and file pages.
+
+## 2.1.0: its own web server, 67x lighter refreshes, live updates
+
+### Changed
+
+- Dashboard refreshes use 67x less processor time (14 ms to 0.21 ms) and start no extra
+  programs; refreshes with nothing new use 190x less. The package runs its own web server
+  and needs `libubus-lua` instead of `uhttpd` (LuCI keeps its own).
+- Live pages update 0.13 s after the router sees a change, instead of up to 2 s later.
+- Each refresh sends only what changed: 0.9 kB on a quiet network instead of 3.7 kB.
+- 21% less collector RAM on a live router after 5 hours (17.8 to 14.0 MB); Insights saves
+  21x faster with 79% less memory.
+- 951 kB smaller install, and no more programs started every 2 s for Wi-Fi, wired ports
+  and latency checks.
+- AdGuard Home is asked 5-15x less often; pages that don't show live data refresh every
+  6 s instead of 2 s.
+
+### Fixed
+
+- Browsers and caches no longer keep old dashboard files after an update.
+- Standalone installs behind `uhttpd` answer the live page in 3.9 ms instead of 14 ms.
+
+## 2.0.1
+
+- Install the latest release when Update now starts
+
+## 2.0.0: much faster, half the RAM, smaller on flash
+
+### Changed
+
+- Up to 204x faster storage checks, 136x faster temperature reads, 11x faster interface
+  scans, 5x faster live snapshots, and 44% faster connection scanning (95% smaller spikes).
+- Built-in dashboard loads 15-41x faster, live API answers 9x faster, and browser skips
+  hidden or unchanged redraws.
+- 35-55% less router RAM (~3.2 MB idle) with automatic low-memory mode on <=128 MB routers.
+- ~570-600 KB smaller on flash, skips unchanged history writes, and uses offline system fonts.
+
+### Added
+
+- 6 GHz Wi-Fi room coverage with tri-band comparison and band-pinned advice.
+
+### Fixed
+
+- Big-endian MIPS IPv4 addresses, NTP clock-jump skew, 32-bit counter wraps, and HT MCS 32 /
+  6 GHz Wi-Fi reporting.
+- Verified cloud sync replies, upload/ad-blocker locking, IPv6 TLS checks, and HTTP framing.
+
+### Development
+
+- Automated CI across OpenWrt 24.10 & 25.12, UI, Worker, API contract, schema, and docs.
+
+## 1.0.8
+
+### Added
+
+- Turn **Performance monitoring** off or on from **Performance** or **Settings → Recording & history**.
+  Turning it off stops background scans and history updates for processor and memory use by service.
+
+## 1.0.7: a year of history on a USB drive, and a deeper device page
+
+### Added
+
+- **History on a USB drive**: keep up to 12 months of daily usage, Insights and Data map
+  history on a USB drive, without cloud sync. Setup checks the drive has room first.
+- **Settings → Recording & history** shows free space, how many days fit, and how much space
+  each history length needs. Without a USB drive you can keep up to 90 days on the router if
+  it has room, or 7 days in memory.
+- **Use the AdGuard Home you already run** (Settings → Blocking): lookout shows whether it is
+  protecting, filtering and how big its lists are, without changing your DNS or reinstalling it.
+- **A device's page has four tabs**: Overview (route, apps, live speeds), Activity (lookups and
+  connections you can search, sort and pause), Logs (joins, leaves, band and access point
+  changes) and Controls (block, VPN, capture, pause recording, erase history).
+- **Erase all history** (Settings → Recording) clears saved activity and pending uploads for
+  every device. Network settings and privacy choices stay.
+- **Blocked domains**: block exact site names with the built-in blocker, even with the
+  automatic list off.
+- **VPN**: open Connection details on a VPN card for its address, endpoint, last handshake,
+  speeds and totals.
+- **Performance**: Processor details (each core) and Memory details (free, cache, buffers, swap).
+- **Data map**: choose your home country. It sets where the map starts and what counts as
+  international.
+
+### Changed
+
+- Settings is split into six sections. Pick one from the sidebar, or from the list on a phone.
+- Device names: a name you set comes first, then the router's DHCP name, then names the device
+  announces. Garbled names are ignored.
+- Router temperature uses the hardware sensors when the router has no thermal zones.
+
+### Fixed
+
+- Cloud sync to Turso said "nothing sent yet" for destinations added in Settings, even while
+  uploads worked. It now shows the last upload and any error.
+- If an ad blocker install is cut off, you can retry it before setup ends. Packages and settings
+  you already had are left alone.
+- Connectivity Logs were empty on some routers.
+- On phones, tapping a device sometimes did nothing while the list refreshed.
+- Data map's Today showed the wrong day when your time zone is ahead of UTC.
+
+### Development
+
+- Test downloads build from the staging branch; stable releases build from main.
+
+## 1.0.6
+
+### Changed
+
+- **Devices** (#28, #69, #75) uses local names, models and advertised services to
+  identify devices. Search by manufacturer or model and open **Name and type** to
+  see why a device matched, choose a different type or upload a custom icon.
+- **Daily usage** opens logs filtered to the selected device.
+- **Privacy mode** hides the saved device type until you turn it off. Renaming a
+  private device preserves that choice.
+- **Cloud sync** (#70, #80) lets you choose Automatic, curl or OpenSSL for databases
+  and webhooks. Automatic prefers curl with HTTPS support and falls back to OpenSSL.
+- Destination switches take effect immediately. Turning a destination on saves the
+  current form, including the data sharing level. Turning it off stops uploads and
+  keeps unfinished edits in the form.
+
+### Fixed
+
+- Lookout keeps complete records from partial device announcements and can still
+  identify a device when it reports a blank manufacturer.
+- Only offline devices with a valid MAC address and no current type clues can use a
+  remembered type. Failed icon loads retry automatically without blocking edits.
+- Dropdown arrows have consistent spacing across the dashboard and setup.
+- **Turso** URLs starting with `turso://` work on the router and in the Worker,
+  including URLs with a trailing slash. **Test connection** reports invalid addresses
+  before asking you to re-enter a saved token.
+- **Cloud sync** refreshes status during saves and installs and avoids repeated HTTPS
+  client checks. Clicking the status text no longer toggles a destination. The editor
+  locks while removing a destination.
+
 ## 1.0.5
 
 - **USB history free-space check** (#57): check storage space on the active history drive (`data_dir` / USB mount) instead of router flash, eliminating false "low space" warnings when history is stored on USB.
@@ -15,12 +261,6 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 - **Setup dnsmasq recovery** (#65): verify a new dnsmasq daemon is running after enabling DNS query logging, recover a stopped dnsmasq automatically, and make **Retry failed step** redo the restart cleanly.
 
 ## 1.0.4
-
-- Using now: live per-app speeds, media-CDN gating, and conntrack skip fix
-- Optimize remote dashboard access over Cloudflare Tunnel
-- Harden storage writes, web read checks, polling focus, and Wi-Fi signal scoring
-
-## Unreleased
 
 ### Changed
 
@@ -82,14 +322,6 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 - Map: avoided an immediate duplicate `op=ins&map=1` fetch right after the page's parallel prefetch.
 
 ## 1.0.3
-
-- DNS: upstream provider selector, active-first Home ping, and LAN-safe AdGuard Home defaults
-- Fix Wi-Fi link scoring, AP radio counts, 802.11s warnings, and room coverage polling
-- Performance: keep the history across a restart, and explain every gap
-- Docs: VPN, Performance and access points in the README, fresh screenshots
-- Demo: every feature on, 1.0.1 offered, a GitHub link
-
-## Unreleased
 
 ### Added
 

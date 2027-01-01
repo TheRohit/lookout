@@ -229,7 +229,7 @@ function M.parse_ping(text)
     local ip = line:match("^## (%S+)$")
     if ip then cur = M.addr_ok(ip); if cur and out[cur] == nil then out[cur] = false end
     elseif cur and out[cur] == false then
-      local ms = tonumber(line:match("time[=<]([%d%.]+) ?ms"))
+      local ms = tonumber((line:match("time[=<]([%d%.]+) ?ms")))
       if ms and line:match("bytes from") then out[cur] = ms end
     end
   end
@@ -1001,7 +1001,7 @@ function M.init(L, o)
     return S.sections(S.load(cfg.base), "ap")
   end
   leases_fn = o.leases or function() local h = L.probes and L.probes.hosts; return h and h:leases() or {} end
-  mono_fn = o.mono or function() return tonumber((sys.readf("/proc/uptime") or ""):match("^([%d%.]+)")) end
+  mono_fn = o.mono or sys.mono
   -- (under the lock the ap actions take, so an Add in the same moment is never written over; the
   -- lock held: false, tried again next cycle)
   save_fn = o.save or function(id, mac)

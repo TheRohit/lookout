@@ -42,14 +42,14 @@ The quickest way, from your computer (it downloads and checks the files, copies 
 router over SSH, and installs; it allows the old `ssh-rsa` keys the router's dropbear offers):
 
 ```sh
-curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to admin@192.168.1.1
+curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh -s -- --to admin@192.168.1.1
 ```
 
 Or on the router itself, when its `wget` can download over HTTPS:
-`wget -qO- https://lookout.rohitm.dev/install.sh | sh`.
+`wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh`.
 
-By hand: download `lookout-0.9.10-airtel-aot5222zy.tgz` from the
-[releases page](https://github.com/TheRohit/lookout/releases/latest) (it includes `geo.bin`) and
+By hand: download the tarball from the
+[releases page](https://github.com/rvcool5/Lookout-Mxv/releases/latest) (it includes `geo.bin`) and
 use it as `dist/lookout.tgz` in the last command below. To build it yourself instead, on your
 computer, in a clone of this repository:
 
