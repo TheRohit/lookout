@@ -1,3 +1,4 @@
+import { useConfirmation } from '@/admin/confirmation'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, AppState, View } from 'react-native'
 import { useLibrary } from '@/connection/provider'
@@ -104,6 +105,7 @@ function summary(data: Status) {
 // Checking a saved login can count toward the server's failure limit. Only
 // contact the router on a deliberate tap, never on a snapshot refresh.
 export function BlockerConnection({ via, enabled }: { via: Via; enabled: boolean }) {
+  const confirmOnce = useConfirmation()
   const { current, source } = useLibrary()
   const [data, setData] = useState<Status>()
   const [error, setError] = useState('')
@@ -151,7 +153,7 @@ export function BlockerConnection({ via, enabled }: { via: Via; enabled: boolean
         '\nYour router will verify and save the login for read-only checks. DNS settings won’t change.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Verify and connect', onPress: () => void request(login) },
+        { text: 'Verify and connect', onPress: confirmOnce(() => void request(login)) },
       ],
     )
   }
@@ -219,7 +221,7 @@ export function BlockerConnection({ via, enabled }: { via: Via; enabled: boolean
                         {
                           text: 'Disconnect',
                           style: 'destructive',
-                          onPress: () => void request({ action: 'disconnect' }),
+                          onPress: confirmOnce(() => void request({ action: 'disconnect' })),
                         },
                       ],
                     )

@@ -34,12 +34,9 @@ export default function HistorySettings() {
             </Section>
           )}
           <HistoryStorage data={d} admin={admin} />
-          {!d.admin.storage &&
-            !d.savedDays.length &&
-            d.admin.domains == null &&
-            (admin.paired || admin.simulated) && (
-              <Label muted>History settings are unavailable for this network.</Label>
-            )}
+          {!d.admin.storage && !d.savedDays.length && d.admin.domains == null && admin.paired && (
+            <Label muted>History settings are unavailable for this network.</Label>
+          )}
           <Permission admin={admin} />
         </>
       )}

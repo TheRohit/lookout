@@ -97,7 +97,14 @@ end)
 local function check(ex)
   local given = ex.given or {}
   local S = site(given)
-  local r = cgi(S, given, ex.request, cookie_for(S, given, ex.request.auth))
+  local req = ex.request
+  if type(req.body) == "table" and req.body.code == "<invite>" then
+    local invite = cgi(S, given, { method = "POST", query = "op=mobile_invite", body = "{}" }, "lookout_key=" .. KEY)
+    T.eq(invite.status, 200, "could not create invitation")
+    req.body.code = assert(J.parse(invite.body).code)
+    if given.spent then T.eq(cgi(S, given, req).status, 200, "could not redeem invitation") end
+  end
+  local r = cgi(S, given, req, cookie_for(S, given, req.auth))
   if os.getenv("LOOKOUT_CONTRACT_DUMP") then io.write("  ", ex.name, "\n    ", r.raw:gsub("\r", ""):gsub("\n", "\n    "):sub(1, 600), "\n") end
   os.execute("rm -rf " .. q(S.tmp))
   T.eq(r.status, ex.reply.status, "status (" .. tostring(r.raw):sub(1, 300) .. ")")

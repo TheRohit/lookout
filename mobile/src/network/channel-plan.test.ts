@@ -3,10 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { channelErrors, channelWrites } from './channel-command.ts'
 import {
-  changeDemo,
   changeProblem,
   choices,
-  demoChannels,
   follow,
   neighbours,
   parseChannels,
@@ -239,14 +237,4 @@ test('a sent change is followed until the radio lands or does not move', () => {
   const newer = parseChannels(raw({ change: { at: now + 5, band: '5', ch: 52, width: 80, eta_s: 90 } }))
   assert.equal(follow(newer, before, sent, now + 6)!.change?.ch, 52)
   assert.equal(follow(undefined, undefined, null, now), undefined)
-})
-
-test('the example network changes in memory only and can go back', () => {
-  const d = demoChannels(now)
-  assert.equal(verdict(d, d.radios[0]).best?.ch, 149)
-  const moved = changeDemo(d, { band: '5', ch: 149, width: 80 }, now)
-  assert.equal(moved.radios[0].channel, 149)
-  assert.equal(progress(moved, '5', now + 1), 'done')
-  assert.equal(changeDemo(moved, { band: '5', ch: 36, width: 80 }, now + 100).radios[0].channel, 36)
-  assert.equal(changeDemo(d, { band: '5', ch: 100, width: 80 }, now), d)
 })

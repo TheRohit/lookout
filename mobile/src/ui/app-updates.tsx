@@ -3,7 +3,8 @@ import { Alert, Linking, Platform } from 'react-native'
 import { fetch } from 'expo/fetch'
 import { checkForUpdateAsync, fetchUpdateAsync, isEnabled, useUpdates } from 'expo-updates'
 import { Row } from '@/admin/controls'
-import { newerBuild } from './app-version'
+import { checkNative } from './app-version'
+import { nativeDownload } from '../../ota/native.mjs'
 import { expo } from '../../app.json'
 
 export const appUpdatesEnabled = isEnabled
@@ -16,20 +17,19 @@ export function AppUpdates() {
   async function check() {
     if (busy) return
     setChecking(true)
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 10000)
     try {
-      const response = await fetch(expo.updates.url + '/latest/' + Platform.OS, {
-        signal: controller.signal,
-        credentials: 'omit',
-        redirect: 'error',
-      })
-      if (!response.ok) throw Error()
-      const version = (await response.text()).trim()
-      if (newerBuild(version, expo.version)) {
+      const native = await checkNative(
+        (signal) => fetch(expo.updates.url + '/latest/' + Platform.OS, {
+          signal,
+          credentials: 'omit',
+          redirect: 'error',
+        }),
+        expo.version,
+      )
+      if (native?.newer) {
+        const { version } = native
         const file = Platform.OS === 'android' ? 'apk' : 'ipa'
-        const url =
-          'https://github.com/TheRohit/lookout/releases/download/mobile-v' + version + '/Lookout.' + file
+        const { url } = nativeDownload(Platform.OS, version)
         Alert.alert(
           'Lookout ' + version + ' is available',
           file === 'apk'
@@ -49,13 +49,14 @@ export function AppUpdates() {
       if (isUpdatePending) return
       if ((await checkForUpdateAsync()).isAvailable) {
         await fetchUpdateAsync()
+      } else if (!native) {
+        Alert.alert('Couldn’t check for a new app version. Try again later.')
       } else {
         Alert.alert('The mobile app is up to date.')
       }
     } catch {
       Alert.alert('Couldn’t check for app updates. Try again later.')
     } finally {
-      clearTimeout(timer)
       setChecking(false)
     }
   }

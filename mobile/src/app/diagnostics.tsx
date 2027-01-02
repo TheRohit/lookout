@@ -4,7 +4,7 @@ import { Page } from '@/ui/connection-state'
 import { AppIcon, Empty, Label, Line, Section, Surface, s, touch, usePalette } from '@/ui/core'
 import { Dashboard } from '@/ui/dashboard'
 import { useReport } from '@/reports/report'
-import { demoChecks, parseDiagnostics } from '@/admin/reports'
+import { parseDiagnostics } from '@/admin/reports'
 
 type Check = ReturnType<typeof parseDiagnostics>[number]
 function CheckRow({ check: c }: { check: Check }) {
@@ -63,7 +63,7 @@ function CheckRow({ check: c }: { check: Check }) {
   )
 }
 export default function Diagnostics() {
-  const { data: checks, notice, preview } = useReport('doctor', parseDiagnostics, demoChecks)
+  const { data: checks, notice } = useReport('doctor', parseDiagnostics)
   const pass = checks?.filter((c) => c.status === 'ok') ?? []
   const warnings = checks?.filter((c) => c.status !== 'ok') ?? []
   return (
@@ -96,11 +96,9 @@ export default function Diagnostics() {
             <Empty>The first health check hasn’t finished yet.</Empty>
           </Surface>
         ))}
-      {!preview && (
-        <Surface>
-          <Dashboard page="settings" title="Open router settings" />
-        </Surface>
-      )}
+      <Surface>
+        <Dashboard page="settings" title="Open router settings" />
+      </Surface>
     </Page>
   )
 }

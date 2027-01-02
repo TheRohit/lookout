@@ -1,3 +1,4 @@
+import { checkedConfig } from '../scripts/check-version.mjs'
 import { createHash, randomUUID, sign, verify, X509Certificate } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
@@ -5,7 +6,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const types = { png: 'image/png', xml: 'application/xml', ttf: 'font/ttf', js: 'application/javascript' }
-const config = JSON.parse(readFileSync(new URL('../app.json', import.meta.url))).expo
+const config = checkedConfig()
 
 export function pack(input, output, privateKey, certificate) {
   const cert = new X509Certificate(certificate)
@@ -35,7 +36,6 @@ export function pack(input, output, privateKey, certificate) {
 
   for (const platform of ['android', 'ios']) {
     const runtimeVersion = config[platform].runtimeVersion
-    if (runtimeVersion !== platform + '-' + config.version) throw Error('Bump both native runtimes')
     const { bundle, assets } = fileMetadata[platform]
     if (!bundle.startsWith('_expo/static/js/' + platform + '/')) throw Error('Unexpected bundle platform')
     const manifest = JSON.stringify({

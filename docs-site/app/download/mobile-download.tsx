@@ -2,13 +2,13 @@ import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { LookoutMark } from '@/lib/layout.shared';
-import { repo, type Release } from '@/lib/mobile-release';
+import { repo, type Downloads } from '@/lib/mobile-release';
 import { Install } from './install';
 import { Screens } from './screens';
 import { TrafficBackground } from './traffic';
 import styles from './mobile.module.css';
 
-export function MobileDownload({ release }: { release: Release | null | 'offline' }) {
+export function MobileDownload({ release }: { release: Downloads }) {
   return (
     <div className={styles.page}>
       <header className={styles.header}>

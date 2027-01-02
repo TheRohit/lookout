@@ -847,9 +847,9 @@ end
 -- key cookie), run(req) -> res | action (commands.lua) with args(req) (default the JSON body) }
 local function features(req) return { set = req.body } end
 local OPS = {
-  mobile_invite = { method = "POST", mobile = "invite" },
-  mobile_pair = { method = "POST", mobile = "pair", auth = "invite" },
-  mobile_revoke = { method = "POST", mobile = "revoke" },
+  mobile_invite = { method = "POST", run = function(_, dir) return res(require("lookout.mobile").invite(dir, RUN, thekey())) end },
+  mobile_pair = { method = "POST", auth = "invite", run = function(req, dir) return res(require("lookout.mobile").pair(dir, RUN, thekey(), req.body.code)) end },
+  mobile_revoke = { method = "POST", run = function(_, dir) return res(require("lookout.mobile").revoke(dir)) end },
   login = { method = "POST", why = "POST", auth = "open", run = login },
   logout = { method = "POST", why = "POST", auth = "open", run = logout },
   hello = { method = "GET", why = "GET", auth = "open", run = hello },
@@ -857,7 +857,7 @@ local OPS = {
   feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
   device_icons = { method = "GET", why = "GET", run = device_icons },
   events = { method = "GET", why = "GET", run = events },
-  state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins }, ins_archive = { run = ins_archive },
+  state = { run = state, auth = "state" }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins }, ins_archive = { run = ins_archive },
   wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
   update = { method = "GET", why = "GET", run = update },
   sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
@@ -921,7 +921,7 @@ local SETTINGS
 local UCI_PATH = "/etc/config/lookout"
 local CONF_PATH = BASE:gsub("/+$", "") .. "/lookout.conf"
 local SETUP_CACHE = {}
-local function setup_is_complete()
+local function setup_context()
   -- until setup is complete the dashboard has nothing to show (the collector records nothing):
   -- app.js sends the browser to setup.html. Read from the settings file itself: the quick config
   -- (run_dir/config.json) is the collector's last copy and can be older than `lookout setup --reset`.
@@ -932,7 +932,7 @@ local function setup_is_complete()
   if SETUP_CACHE.ok ~= nil
      and SETUP_CACHE.umt == umt and SETUP_CACHE.usz == usz and SETUP_CACHE.uino == uino
      and SETUP_CACHE.fmt == fmt and SETUP_CACHE.fsz == fsz and SETUP_CACHE.fino == fino then
-    return SETUP_CACHE.ok
+    return SETUP_CACHE.ok, SETUP_CACHE.mobile
   end
   if not SETTINGS then SETTINGS = require "lookout.settings" end
   local settings = SETTINGS.load(BASE)
@@ -941,12 +941,16 @@ local function setup_is_complete()
   SETUP_CACHE.umt, SETUP_CACHE.usz, SETUP_CACHE.uino = umt, usz, uino
   SETUP_CACHE.fmt, SETUP_CACHE.fsz, SETUP_CACHE.fino = fmt, fsz, fino
   SETUP_CACHE.ok = ok
-  return ok
+  return ok, SETUP_CACHE.mobile
 end
 
-local function check_auth(req, op)
-  if not setup_is_complete() then return res("403 Forbidden", { error = "setup" }) end
-  if op and op.auth == "invite" then return nil end
+-- Auth scope comes from the operation table. All other routes require an
+-- administrator, including signed_in() callers outside the API dispatcher.
+local function check_auth(req, scope)
+  if scope == "open" or scope == "bearer" then return nil end
+  local ready, dir = setup_context()
+  if not ready then return res("403 Forbidden", { error = "setup" }) end
+  if scope == "invite" then return nil, nil, dir end
   local key, cached = thekey()
   local ck = req.cookie("lookout_key")
   local old = not ck and req.cookie("nd_key")   -- rename-shim: accepted for one release
@@ -954,14 +958,14 @@ local function check_auth(req, op)
   if not EDGE.same(ck, key) then
     if cached and ck and ck ~= "" then
       key = thekey(true)
-      if EDGE.same(ck, key) then return nil, old and key or nil end
+      if EDGE.same(ck, key) then return nil, old and key or nil, dir end
     end
-    if not old and op == OPS.state and req.method == "GET" and ck and ck:sub(1, 2) == "m."
-       and require("lookout.mobile").valid(SETUP_CACHE.mobile, key, ck) then return nil end
+    if not old and scope == "state" and req.method == "GET" and ck and ck:sub(1, 2) == "m."
+       and require("lookout.mobile").valid(dir, key, ck) then return nil end
     if ck and ck ~= "" then nap(1) end   -- a wrong key: slow down guessing
     return res("401 Unauthorized", { error = "key" })
   end
-  return nil, old and key or nil
+  return nil, old and key or nil, dir
 end
 
 local function signed_in(req, fn)
@@ -996,18 +1000,13 @@ function ROUTES.x(req)
   local op = req.q("op") or "state"
   local o = OPS[op]
   if FEEDER and op ~= "feed" then return feeder_only(req) end
-  local old_key
-  if not (o and (o.auth == "open" or o.auth == "bearer")) then
-    local err
-    err, old_key = check_auth(req, o)
-    if err then return err end
-  end
+  local err, old_key, dir = check_auth(req, o and o.auth)
+  if err then return err end
   local r
   if not o then r = res("400 Bad Request", { error = "op" })
   elseif o.method and req.method ~= o.method then r = res("405 Method Not Allowed", { error = o.why or "POST required" })
-  elseif o.mobile then r = res(require("lookout.mobile")[o.mobile](SETUP_CACHE.mobile, RUN, thekey(), req.body.code))
   elseif o.action then r = res(D.dispatch(o.action, o.args and o.args(req) or req.body))
-  else r = o.run(req) end
+  else r = o.run(req, dir) end
   -- rename-shim (one release): nd_key, or an old cookie the page set itself, becomes the HttpOnly one
   if old_key then r.cookies = r.cookies or {}; r.cookies[#r.cookies + 1] = key_cookie(req, old_key, 31536000) end
   return r

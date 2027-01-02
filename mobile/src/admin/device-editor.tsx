@@ -56,7 +56,7 @@ export function DeviceEditor({ device, admin, close }: Props) {
     initial.customType !== device.customType ||
     initial.private !== device.private
   const disabled = changed || !admin.enabled || loading || !command
-  const canEditArtwork = !device.private && !admin.simulated
+  const canEditArtwork = !device.private
   async function pick() {
     if (loading) return
     Keyboard.dismiss()

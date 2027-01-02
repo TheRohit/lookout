@@ -5,6 +5,10 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+- **Mobile reliability** keeps old reports and confirmations from carrying over after a reconnect. Channels follows a Wi-Fi change through a lost reply. The download page and phone check the same approved build for each platform.
+
+- **Mobile** keeps saved networks consistent after interrupted edits, recognizes pasted pairing keys as read-only and waits for current settings after switching connections. On tablets, device details stay below the navigation bar.
+
 - **Mobile setup** now shows Tailscale and Cloudflare Tunnel by name when adding or managing a network.
 
 - **More** now puts Appearance and App updates first, even when the router is offline. Open Router settings, History and storage, and Router updates directly under Administration.

@@ -1,3 +1,4 @@
+import { isReadOnly } from '@/transport'
 import { useState } from 'react'
 import { useNetworkDetents } from '@/onboarding/network-detents'
 import { NetworkHeader } from '@/onboarding/network-header'
@@ -67,11 +68,11 @@ export default function Networks() {
   const [manage, setManage] = useState(false)
   const detents = useNetworkDetents(library.items.length, manage)
   if (!current) return null
-  const access = current.paired || current.pairedKeys ? 'Read-only' : 'Administrator'
+  const access = isReadOnly(current) ? 'Read-only' : 'Administrator'
   const alternatives = library.items.filter((n) => n.id !== current.id)
   const addresses = routes.filter((route) => !!current[route])
   const label =
-    error?.code === 'key' && current.paired
+    error?.code === 'key' && isReadOnly(current)
       ? 'This device no longer has access.'
       : (error?.message ??
         (stale
@@ -79,9 +80,9 @@ export default function Networks() {
           : via
             ? [option[via].tab, snapshot?.router.name].filter(Boolean).join(' · ')
             : 'Connecting…'))
-  async function choose(selected?: string, items = library.items) {
-    await commit({ items, selected })
-    if (selected) router.dismissAll()
+  async function choose(change: { select: string } | { remove: string }) {
+    const next = await commit(change)
+    if (next.selected) router.dismissAll()
   }
   function remove() {
     if (!current) return
@@ -93,7 +94,7 @@ export default function Networks() {
         {
           text: 'Remove',
           style: 'destructive',
-          onPress: () => choose(alternatives[0]?.id, alternatives).catch(report),
+          onPress: () => choose({ remove: current.id }).catch(report),
         },
       ],
     )
@@ -135,7 +136,7 @@ export default function Networks() {
                   <Line />
                 </>
               )}
-              {current.paired && (
+              {isReadOnly(current) && (
                 <>
                   <Action
                     title="Pair another address"
@@ -194,18 +195,22 @@ export default function Networks() {
               title={current.name}
               selected
               route={via}
-              detail={snapshot && !source.session ? 'Sample data' : [
-                access,
-                error?.code === 'confirm'
-                  ? 'Waiting for Wi-Fi confirmation'
-                  : error
-                    ? 'Needs attention'
-                    : stale
-                      ? 'Reconnecting'
-                      : via
-                        ? option[via].label
-                        : 'Connecting…',
-              ].join(' · ')}
+              detail={
+                snapshot && !source.session
+                  ? 'Sample data'
+                  : [
+                      access,
+                      error?.code === 'confirm'
+                        ? 'Waiting for Wi-Fi confirmation'
+                        : error
+                          ? 'Needs attention'
+                          : stale
+                            ? 'Reconnecting'
+                            : via
+                              ? option[via].label
+                              : 'Connecting…',
+                    ].join(' · ')
+              }
               press={() => setManage(true)}
             />
             {alternatives.map((item) => (
@@ -214,10 +219,10 @@ export default function Networks() {
                 <Row
                   title={item.name}
                   detail={[
-                    item.paired || item.pairedKeys ? 'Read-only' : 'Administrator',
+                    isReadOnly(item) ? 'Read-only' : 'Administrator',
                     item.local || item.tailscale || item.cloudflare,
                   ].join(' · ')}
-                  press={() => choose(item.id).catch(report)}
+                  press={() => choose({ select: item.id }).catch(report)}
                 />
               </View>
             ))}

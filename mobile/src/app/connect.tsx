@@ -1,3 +1,4 @@
+import { connectionFormWidth } from '@/ui/adaptive'
 import { finishConnection } from '@/ui/navigation'
 import { RouteMark } from '@/onboarding/services'
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,7 @@ import { SetupWarning, signInAfterSetup } from '@/access/setup'
 import { SetupRequired } from '@/access/oauth'
 import { prepare, type Network } from '@/connection/profiles'
 import { report, useLibrary } from '@/connection/provider'
-import { createTransport, TransportError, type Via } from '@/transport'
+import { createTransport, isReadOnly, TransportError, type Via } from '@/transport'
 import { directDestination, option, routes, type Draft } from '@/onboarding/routes'
 import { Close } from '@/onboarding/close'
 import NetworkForm from '@/ui/network-form'
@@ -22,7 +23,7 @@ export default function Connect() {
   const { library, commit } = useLibrary()
   const { id, via: requested, mode } = useLocalSearchParams<{ id?: string; via?: Via; mode?: string }>()
   const existing = library.items.find((n) => n.id === id)
-  const [paired] = useState(() => !!(existing?.paired || existing?.pairedKeys))
+  const [paired] = useState(() => isReadOnly(existing))
   const upgrade = mode === 'upgrade' && id === library.selected && paired
   const [review, setReview] = useState<Network>()
   const [via, select] = useState<Via>(() =>
@@ -54,14 +55,7 @@ export default function Connect() {
   function submit(draft: Draft, selected: Via) {
     if (pending.current) return
     try {
-      const keep = existing && !draft.key.trim()
-      const item = prepare({ ...draft, key: keep ? existing.key : draft.key }, existing?.id)
-      if (keep) {
-        if (routes.some((route) => item[route] !== existing[route]))
-          throw Error('Enter the dashboard key to use a new address, or pair again from that address.')
-        item.paired = existing.paired
-        item.pairedKeys = existing.pairedKeys
-      }
+      const item = prepare(draft, existing)
       if (directDestination(draft, selected, !!existing && !upgrade)) {
         void connect(item, selected)
         return
@@ -75,10 +69,7 @@ export default function Connect() {
     }
   }
   async function save(item: Network) {
-    const items = existing
-      ? library.items.map((n) => (n.id === item.id ? item : n))
-      : [...library.items, item]
-    await commit({ items, selected: item.id })
+    await commit({ put: item })
     finishConnection(library.selected, item.id)
   }
 
@@ -86,7 +77,7 @@ export default function Connect() {
     if (!mounted.current || pending.current) return
     const address = item[via]!
     // A replacement key must work before discarding any paired credentials.
-    const replacingPair = paired && !item.paired && !item.pairedKeys
+    const replacingPair = paired && !isReadOnly(item)
     const trustedHttp = replacingPair && address.startsWith('http:')
     const verify = replacingPair || (!address.startsWith('http:') && !keepKey && !deferred)
     const retryAccess =
@@ -114,7 +105,7 @@ export default function Connect() {
         if (signal.aborted) return
         const wifi = via === 'local' && (await getNetworkStateAsync()).type === NetworkStateType.WIFI
         const client = createTransport(
-          { key: item.key, [via]: address },
+          { credential: item.credential, [via]: address },
           { fetch, getAccessToken: accessToken },
         )
         await client.state({ signal, wifi, allowHttp: trustedHttp })
@@ -267,7 +258,7 @@ function Review({
       ref={scroll}
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: p.sheet }}
-      contentContainerStyle={[s.content, { paddingBottom: 36, maxWidth: 500 }]}
+      contentContainerStyle={[s.content, { paddingBottom: 36, maxWidth: connectionFormWidth }]}
     >
       <View style={{ alignItems: 'center', gap: 10, paddingTop: 12 }}>
         <RouteMark via={via} size={46} />
@@ -278,7 +269,7 @@ function Review({
           {item.name}
         </Label>
         <Label muted style={{ textAlign: 'center' }}>
-          {item.paired ? 'Read-only access' : 'Administrator access'}
+          {isReadOnly(item) ? 'Read-only access' : 'Administrator access'}
         </Label>
       </View>
       <View style={{ gap: 12 }}>

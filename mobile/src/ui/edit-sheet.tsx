@@ -1,3 +1,4 @@
+import { PaneWidth, usePaneMeasurement } from './panes'
 import type { ReactNode } from 'react'
 import { BottomSheet, RNHostView } from '@expo/ui'
 import { Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
@@ -13,6 +14,7 @@ export type EditSheetProps = {
 
 export function EditSheet({ title, cancel, confirm, disabled, children }: EditSheetProps) {
   const p = usePalette()
+  const { width, onLayout } = usePaneMeasurement()
   const { height } = useWindowDimensions()
   function close() {
     Keyboard.dismiss()
@@ -28,6 +30,7 @@ export function EditSheet({ title, cancel, confirm, disabled, children }: EditSh
       <RNHostView matchContents={{ vertical: true }}>
         <View style={{ maxHeight: height * 0.82 }}>
           <ScrollView
+            onLayout={onLayout}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled
             contentContainerStyle={{ paddingHorizontal: 20, gap: 16, paddingBottom: 8 }}
@@ -35,7 +38,7 @@ export function EditSheet({ title, cancel, confirm, disabled, children }: EditSh
             <Label accessibilityRole="header" style={{ fontSize: 22, lineHeight: 30, fontWeight: '600' }}>
               {title}
             </Label>
-            {children(submit)}
+            <PaneWidth.Provider value={width}>{children(submit)}</PaneWidth.Provider>
           </ScrollView>
           <View
             style={[

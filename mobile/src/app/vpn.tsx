@@ -110,11 +110,9 @@ export default function VPN() {
           />
         </Surface>
       )}
-      {!admin.simulated && (
-        <Surface>
-          <Dashboard page="vpn" title="Manage VPN connections" />
-        </Surface>
-      )}
+      <Surface>
+        <Dashboard page="vpn" title="Manage VPN connections" />
+      </Surface>
     </Page>
   )
 }

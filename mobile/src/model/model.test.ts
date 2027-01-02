@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { demoState, parseState } from './index.ts'
+import { demoState } from './demo.ts'
+import { parseState } from './index.ts'
 
 const base = { schema: 2, ts: 1728424800, interval_s: 2, router: {}, wan: {} }
 
@@ -98,7 +99,11 @@ test('demo has matching devices, nodes, radios, events and changing history per 
 
 test('demo roaming totals match the saved moves since local midnight', () => {
   const midnight = new Date(2026, 11, 18).getTime() / 1000
-  for (const [seconds, count] of [[60, 0], [900, 1], [7200, 5]] as const) {
+  for (const [seconds, count] of [
+    [60, 0],
+    [900, 1],
+    [7200, 5],
+  ] as const) {
     const snapshot = demoState(midnight + seconds)
     assert.equal(snapshot.moves, count)
     assert.equal(snapshot.roaming.length, count)

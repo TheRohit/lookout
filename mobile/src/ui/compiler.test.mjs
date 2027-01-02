@@ -46,10 +46,18 @@ test('release tabs and feeds render before and after the first router snapshot',
   const { createElement } = require('react')
   const { renderToStaticMarkup } = require('react-dom/server')
   const Empty = () => null
-  const { demoState } = await import('../model/index.ts')
+  const { demoState } = await import('../model/demo.ts')
   const sample = demoState()
+  const { demoChannels } = await import('../fixtures/channel-plan.ts')
+  const { parseSync } = await import('../admin/sync-command.ts')
+  const reports = {
+    channels: demoChannels(),
+    sync: parseSync({ sinks: [{ id: 'home', type: 'turso', label: 'Home archive' }] }),
+  }
+
   let snapshot, split, platform
   const modules = {
+    '@/transport': await import('../transport/index.ts'),
     '@/onboarding/routes': await import('../onboarding/routes.ts'),
     '@/access/oauth': await import('../access/oauth.ts'),
     './primary': ({ title }) => title,
@@ -57,6 +65,7 @@ test('release tabs and feeds render before and after the first router snapshot',
     '@/network/reports': await import('../network/reports.ts'),
     '@/network/graph': await import('../network/graph.ts'),
     '@/network/ap-link': await import('../network/ap-link.ts'),
+    '@/network/channel-recovery': await import('../network/channel-recovery.ts'),
     '@/network/channel-plan': await import('../network/channel-plan.ts'),
     '@/admin/sync-command': await import('../admin/sync-command.ts'),
     '@/admin/vpn-command': await import('../admin/vpn-command.ts'),
@@ -66,18 +75,21 @@ test('release tabs and feeds render before and after the first router snapshot',
     '@/network/signal': await import('../network/signal.ts'),
     '@/network/spectrum': await import('../network/spectrum.ts'),
   }
-  const library = { current: { id: 'saved' }, source: { session: {} } }
+  const library = {
+    current: { id: 'saved', credential: { access: 'admin', key: 'test' } },
+    source: { session: {} },
+  }
   const views = new Proxy(
     {
       useLibrary: () => library,
-      useReading: () => ({ snapshot }),
+      useReading: () => ({ snapshot, scope: snapshot ? 1 : undefined }),
+      useConfirmation: () => (fn) => fn,
       useAdmin: () => ({ enabled: !!snapshot }),
       useSplit: () => split,
       useIsFocused: () => true,
-      useSyncActions: () => ({ enabled: !!snapshot }),
-      useReport: (op, parse, example) => ({
-        data: snapshot && typeof example === 'function' ? example() : undefined,
-        preview: false,
+      useRouterReport: () => ({ ready: !!snapshot }),
+      useReport: (op) => ({
+        data: snapshot && reports[op],
         enabled: !!snapshot,
       }),
       useWindowDimensions: () => ({ width: split ? 1024 : 390, height: 844, fontScale: 1 }),
@@ -137,9 +149,15 @@ test('release tabs and feeds render before and after the first router snapshot',
     // Exercise the real editor hook before a snapshot exists and the
     // embedded detail view when a tablet has a selected device.
     const children = ({ children }) => children
+    let topInset
     const tabbed = compile('ui/tabbed-page.tsx', {
-      'react-native-screens/experimental': { SafeAreaView: children },
-      './panes': { usePaneDimensions: views.useWindowDimensions },
+      'react-native-screens/experimental': {
+        SafeAreaView: ({ edges, children }) => {
+          topInset = edges.top
+          return children
+        },
+      },
+      './panes': { PaneWidth: { Provider: children }, usePaneMeasurement: views.useWindowDimensions },
       './connection-state': { Page: children },
       './page-swipe': await import('./page-swipe.ts'),
     })
@@ -147,9 +165,18 @@ test('release tabs and feeds render before and after the first router snapshot',
     modules['@/ui/tabbed-page'] = tabbed
     await t.test(platform + ' mounts only the initial device section', () => {
       const tabs = { Overview: 'live speeds', Activity: 'device history', Controls: 'block internet' }
-      const initial = renderToStaticMarkup(createElement(tabbed.TabbedPage, { label: 'Device sections', tabs }))
+      const initial = renderToStaticMarkup(
+        createElement(tabbed.TabbedPage, { label: 'Device sections', tabs }),
+      )
       assert.match(initial, /live speeds/)
       assert.doesNotMatch(initial, /device history|block internet/)
+      assert.equal(topInset, false)
+      for (const presentation of ['split', 'sheet']) {
+        renderToStaticMarkup(
+          createElement(tabbed.TabbedPage, { label: 'Device sections', tabs, presentation }),
+        )
+        assert.equal(topInset, platform === 'ios')
+      }
     })
     await t.test(platform + ' explicit list requests and connection returns', () => {
       const actions = []
@@ -252,7 +279,10 @@ test('release tabs and feeds render before and after the first router snapshot',
       const original = library.current
       try {
         for (const credentials of [{ paired: true }, { pairedKeys: {} }]) {
-          library.current = { ...original, ...credentials }
+          library.current = {
+            ...original,
+            credential: modules['@/transport'].credentialOf({ key: 'key', ...credentials }),
+          }
           renderMore()
           assert.ok(!links.includes('/update'))
           assert.ok(links.includes('/history-storage'))
@@ -264,47 +294,86 @@ test('release tabs and feeds render before and after the first router snapshot',
       }
     })
 
-    await t.test(platform + ' app update action shows the phone version and uses the platform channel', async () => {
-      const { expo } = require('../../app.json')
-      const requests = []
-      const alerts = []
-      let row, updates = {}
-      const { AppUpdates } = compile('ui/app-updates.tsx', {
-        'react-native': { Platform: { OS: platform }, Alert: { alert: (message) => alerts.push(message) } },
-        'expo/fetch': {
-          fetch: async (url) => {
-            requests.push(url)
-            return { ok: true, text: async () => expo.version }
+    await t.test(
+      platform + ' app update action shows the phone version and uses the platform channel',
+      async () => {
+        const { expo } = require('../../app.json')
+        const requests = []
+        const alerts = []
+        const opened = []
+        let row,
+          updates = {},
+          native = () => new Response(expo.version),
+          available = false,
+          fetched = 0,
+          buttons
+        const { AppUpdates } = compile('ui/app-updates.tsx', {
+          'react-native': {
+            Platform: { OS: platform },
+            Alert: { alert: (message, _, actions) => { alerts.push(message); buttons = actions } },
+            Linking: { openURL: async (url) => opened.push(url) },
           },
-        },
-        'expo-updates': {
-          isEnabled: true,
-          useUpdates: () => updates,
-          checkForUpdateAsync: async () => ({ isAvailable: false }),
-        },
-        './app-version': await import('./app-version.ts'),
-        '../../app.json': { expo },
-        '@/admin/controls': {
-          Row: (props) => {
-            row = props
-            return null
+          'expo/fetch': {
+            fetch: async (url, options) => {
+              requests.push(url)
+              assert.equal(options.redirect, 'error')
+              assert.equal(options.credentials, 'omit')
+              return native()
+            },
           },
-        },
-      })
-      renderToStaticMarkup(createElement(AppUpdates))
-      assert.equal(row.value, expo.version)
-      assert.equal(row.title, 'App updates')
-      assert.deepEqual(requests, [])
-      await row.onPress()
-      assert.deepEqual(requests, [expo.updates.url + '/latest/' + platform])
-      assert.deepEqual(alerts, ['The mobile app is up to date.'])
-      updates = { isDownloading: true }
-      renderToStaticMarkup(createElement(AppUpdates))
-      assert.ok(row.disabled)
-      updates = { isUpdatePending: true }
-      renderToStaticMarkup(createElement(AppUpdates))
-      assert.match(row.detail, /reopen Lookout/)
-    })
+          'expo-updates': {
+            isEnabled: true,
+            useUpdates: () => updates,
+            checkForUpdateAsync: async () => ({ isAvailable: available }),
+            fetchUpdateAsync: async () => fetched++,
+          },
+          '../../ota/native.mjs': await import('../../ota/native.mjs'),
+          './app-version': await import('./app-version.ts'),
+          '../../app.json': { expo },
+          '@/admin/controls': {
+            Row: (props) => {
+              row = props
+              return null
+            },
+          },
+        })
+        renderToStaticMarkup(createElement(AppUpdates))
+        assert.equal(row.value, expo.version)
+        assert.equal(row.title, 'App updates')
+        assert.deepEqual(requests, [])
+        await row.onPress()
+        assert.deepEqual(requests, [expo.updates.url + '/latest/' + platform])
+        assert.deepEqual(alerts, ['The mobile app is up to date.'])
+
+        for (const failure of [
+          () => new Response(null, { status: 404 }),
+          () => new Response('https://example.org'),
+          () => Promise.reject(Error('Offline')),
+        ]) {
+          native = failure
+          available = false
+          await row.onPress()
+          assert.match(alerts.at(-1), /Couldn’t check for a new app version/)
+          const before = fetched
+          available = true
+          await row.onPress()
+          assert.equal(fetched, before + 1)
+        }
+        native = () => new Response('999.0.0')
+        await row.onPress()
+        assert.match(alerts.at(-1), /Lookout 999.0.0 is available/)
+        assert.deepEqual(opened, [])
+        buttons[1].onPress()
+        const file = platform === 'android' ? 'Lookout.apk' : 'Lookout.ipa'
+        assert.deepEqual(opened, ['https://github.com/TheRohit/lookout/releases/download/mobile-v999.0.0/' + file])
+        updates = { isDownloading: true }
+        renderToStaticMarkup(createElement(AppUpdates))
+        assert.ok(row.disabled)
+        updates = { isUpdatePending: true }
+        renderToStaticMarkup(createElement(AppUpdates))
+        assert.match(row.detail, /reopen Lookout/)
+      },
+    )
 
     await t.test(platform + ' welcome and direct connection sheets', () => {
       const children = ({ children }) => children

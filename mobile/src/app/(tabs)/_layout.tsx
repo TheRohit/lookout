@@ -1,5 +1,6 @@
 import { Platform, View, useWindowDimensions } from 'react-native'
-import { TabRail } from '@/ui/tab-rail'
+import { PaneLayout } from '@/ui/panes'
+import { TabRail, destinations } from '@/ui/tab-rail'
 import { showRail } from '@/ui/adaptive'
 import { DashboardBoundary } from '@/ui/dashboard-boundary'
 import { NativeTabs } from 'expo-router/native-tabs'
@@ -19,7 +20,7 @@ export default function Tabs() {
     <DashboardBoundary key={current.id}>
       <View style={{ flex: 1, flexDirection: 'row' }}>
         {rail && <TabRail />}
-        <View key="tabs" style={{ flex: 1 }}>
+        <PaneLayout key="tabs">
           {/* Keep the native iPad tab bar above the panes. A floating sidebar can cover the first chart. */}
           <NativeTabs
             hidden={rail}
@@ -31,34 +32,18 @@ export default function Tabs() {
             labelStyle={{ default: { color: p.secondary }, selected: { color: p.ink, fontWeight: '700' } }}
             minimizeBehavior="never"
           >
-            <NativeTabs.Trigger name="(home)">
-              <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-              <NativeTabs.Trigger.Icon src={require('../../icons/tabs/dash.png')} renderingMode="template" />
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="devices">
-              <NativeTabs.Trigger.Label>Devices</NativeTabs.Trigger.Label>
-              <NativeTabs.Trigger.Icon
-                src={require('../../icons/tabs/clients.png')}
-                renderingMode="template"
-              />
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="wifi">
-              <NativeTabs.Trigger.Label>Wi-Fi</NativeTabs.Trigger.Label>
-              <NativeTabs.Trigger.Icon
-                src={require('../../icons/tabs/radios.png')}
-                renderingMode="template"
-              />
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="insights">
-              <NativeTabs.Trigger.Label>Insights</NativeTabs.Trigger.Label>
-              <NativeTabs.Trigger.Icon src={require('../../icons/tabs/ins.png')} renderingMode="template" />
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="more">
-              <NativeTabs.Trigger.Label>More</NativeTabs.Trigger.Label>
-              <NativeTabs.Trigger.Icon sf="ellipsis" md="more_horiz" />
-            </NativeTabs.Trigger>
+            {destinations.map(([href, label, image]) => (
+              <NativeTabs.Trigger key={href} name={href === '/' ? '(home)' : href.slice(1)}>
+                <NativeTabs.Trigger.Label>{label}</NativeTabs.Trigger.Label>
+                {image ? (
+                  <NativeTabs.Trigger.Icon src={image} renderingMode="template" />
+                ) : (
+                  <NativeTabs.Trigger.Icon sf="ellipsis" md="more_horiz" />
+                )}
+              </NativeTabs.Trigger>
+            ))}
           </NativeTabs>
-        </View>
+        </PaneLayout>
       </View>
     </DashboardBoundary>
   )

@@ -1,20 +1,26 @@
+import { exchange, ExchangeError, type ClientOptions } from '../transport/exchange.ts'
+import { isReadOnly, isPairingKey } from '../transport/profile.ts'
 import { normalizeOrigin, type Via } from '../transport/index.ts'
 import type { Library, Network } from '../connection/profiles.ts'
 
 export type Invitation = { lookout: 1; origin: string; via: Via; code: string }
 
 export function pairedNetwork({ items, selected }: Library, { via, origin }: Invitation) {
-  const matches = items.filter((network) => network.paired && network[via] === origin)
+  const matches = items.filter((network) => isReadOnly(network) && network[via] === origin)
   // Several homes can have the same private IP. Never pick one arbitrarily.
   return matches.length === 1 ? matches[0] : matches.find((network) => network.id === selected)
 }
 
-export function withPairing(library: Library, item: Network): Library {
-  const paired = { ...item, paired: true }
-  const items = library.items.some((saved) => saved.id === item.id)
-    ? library.items.map((saved) => (saved.id === item.id ? paired : saved))
-    : [...library.items, paired]
-  return { items, selected: item.id }
+export function withPairing(
+  item: Network,
+  { via, origin }: Invitation,
+  token: string,
+): Network {
+  const tokens = item.credential.access === 'readonly' ? { ...item.credential.tokens } : {}
+  const old = item[via]
+  if (old) delete tokens[old]
+  tokens[origin] = token
+  return { ...item, [via]: origin, credential: { access: 'readonly', tokens } }
 }
 
 const messages = {
@@ -59,72 +65,34 @@ export function parsePairing(text: string): Invitation {
   throw new PairingError('invalid')
 }
 
-type Request = (
-  url: string,
-  init: {
-    method: 'POST'
-    headers: Record<string, string>
-    body: string
-    credentials: 'omit'
-    redirect: 'manual'
-    signal: AbortSignal
-  },
-) => Promise<Pick<Response, 'status' | 'headers' | 'json'>>
-
 // This request consumes the invitation. No retries, redirects or route switching.
 export async function redeem(
   invitation: Invitation,
-  options: { request: Request; wifi: boolean; token?: string | null; signal: AbortSignal },
+  options: { request: ClientOptions['fetch']; wifi: boolean; token?: string | null; signal: AbortSignal },
 ): Promise<string> {
   const { via, origin, code } = invitation
   const { signal, request, token } = options
   if (signal.aborted) throw new PairingError('cancelled')
   if (via === 'local' && !options.wifi) throw new PairingError('wifi')
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    'Cache-Control': 'no-store',
-  }
-  if (via === 'cloudflare') {
-    if (!token || /\s/.test(token)) throw new PairingError('access')
-    headers.Authorization = `Bearer ${token}`
-  }
-  const controller = new AbortController()
-  const cancel = () => controller.abort()
-  signal.addEventListener('abort', cancel)
-  const timeout = setTimeout(cancel, 12000)
   try {
-    const response = await request(origin + '/api/x?op=mobile_pair', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ code }),
-      credentials: 'omit',
-      redirect: 'manual',
-      signal: controller.signal,
-    })
-    const { status } = response
-    const html = response.headers.get('content-type')?.toLowerCase().includes('text/html')
-    if (via === 'cloudflare' && ((status >= 300 && status < 400) || (html && status < 500))) {
-      throw new PairingError('access')
-    }
-    const data = await response.json().catch(() => null)
+    const {
+      response: { status },
+      data,
+    } = await exchange(
+      { via, origin, request, token, signal, timeout: 12000 },
+      ({ send }) => send('/api/x?op=mobile_pair', JSON.stringify({ code })),
+    )
+    if (signal.aborted) throw new PairingError('cancelled')
     if (status === 401 && data?.error === 'code') throw new PairingError('expired')
     if (via === 'cloudflare' && (status === 401 || status === 403)) throw new PairingError('access')
     if (status === 503 && data?.error === 'storage') throw new PairingError('storage')
-    if (
-      status !== 200 ||
-      typeof data?.key !== 'string' ||
-      !/^m\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(data.key) ||
-      controller.signal.aborted
-    )
+    if (status !== 200 || typeof data?.key !== 'string' || !isPairingKey(data.key))
       throw new PairingError('connection')
     return data.key
   } catch (error) {
     if (signal.aborted) throw new PairingError('cancelled')
+    if (error instanceof ExchangeError && error.code === 'access') throw new PairingError('access')
     if (error instanceof PairingError) throw error
     throw new PairingError('connection')
-  } finally {
-    clearTimeout(timeout)
-    signal.removeEventListener('abort', cancel)
   }
 }

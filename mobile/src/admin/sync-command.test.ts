@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {
   draftOf,
   draftProblem,
-  editDemoSync,
   origin,
   parseSync,
   pauseCommand,
@@ -256,20 +255,4 @@ test('a test result never repeats what the destination’s server said', () => {
   )
   assert.equal(testOutcome('metrics', { ok: true, scrape: 'x'.repeat(900) }).ok, false)
   assert.equal(testOutcome('webhook', null).ok, false)
-})
-
-test('demo edits change only the example list', () => {
-  const paused = editDemoSync(view, pauseCommand(db))
-  assert.equal(paused.destinations[0].enabled, false)
-  assert.equal(view.destinations[0].enabled, true)
-  assert.equal(editDemoSync(paused, resumeCommand(db)).destinations[0].enabled, true)
-  assert.deepEqual(
-    editDemoSync(view, removeCommand(hook)).destinations.map((d) => d.id),
-    ['turso', 'prom'],
-  )
-  const added = saveCommand({ ...draftOf(), label: 'New', url: 'https://db.example.com', token: 't' }, view)!
-  const next = editDemoSync(view, added, 1700000000)
-  assert.equal(next.destinations.length, 4)
-  assert.ok(!JSON.stringify(next).includes('"t"'))
-  assert.equal(editDemoSync(view, testCommand(db)), view)
 })

@@ -1,3 +1,4 @@
+import { connectionFormWidth } from '@/ui/adaptive'
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Keyboard, Linking, Pressable, ScrollView, Share, View, type TextInput } from 'react-native'
 import { callback } from '@/access/oauth'
@@ -154,7 +155,7 @@ export default function NetworkForm({
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="interactive"
-      contentContainerStyle={[s.content, { maxWidth: 500, paddingTop: 22, paddingBottom: 48, gap: 18 }]}
+      contentContainerStyle={[s.content, { maxWidth: connectionFormWidth, paddingTop: 22, paddingBottom: 48, gap: 18 }]}
       style={{ backgroundColor: p.sheet }}
     >
       {upgrade ? (

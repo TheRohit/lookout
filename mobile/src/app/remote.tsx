@@ -19,11 +19,12 @@ const paths = ['tailscale', 'cloudflare'] as const
 function RouterServices() {
   const { source } = useLibrary()
   const session = source.session
-  const { snapshot, via, error, stale, refreshing } = useReading()
+  const { via, scope } = useReading()
   const focused = useIsFocused()
   const admin = useAdmin()
-  const ready = focused && !!session && !!snapshot && !error && !stale && !refreshing
-  const [details, setDetails] = useState<Services>()
+  const ready = focused && !!session && !!scope
+  const [reply, setDetails] = useState<{ scope: number; data: Services }>()
+  const details = reply && reply.scope === scope ? reply.data : undefined
   const [message, fail] = useState('')
   const [reload, retry] = useState(0)
   useEffect(() => {
@@ -34,18 +35,18 @@ function RouterServices() {
     session
       .query('remote_status', {}, request.signal)
       .catch((err) => {
-        if (request.signal.aborted) throw err
+        if (request.signal.aborted || source.get().scope !== scope) throw err
         return session.query('remote', {}, request.signal)
       })
       .then(readServices)
       .then((value) => {
-        if (!request.signal.aborted) setDetails(value)
+        if (!request.signal.aborted) setDetails({ scope, data: value })
       })
       .catch((err) => {
         if (!request.signal.aborted) fail(err instanceof Error ? err.message : 'Couldn’t check the router.')
       })
     return () => request.abort()
-  }, [ready, session, via, reload])
+  }, [ready, session, scope, reload])
   if (!ready) return null
   if (message)
     return (
@@ -146,11 +147,11 @@ function RouterServices() {
 
 export default function Remote() {
   const { current } = useLibrary()
-  const { via, error, stale, snapshot } = useReading()
+  const { via, error, scope } = useReading()
   const admin = useAdmin()
   if (!current) return null
-  const live = !!snapshot && !!via && !error && !stale
-  const management = !admin.paired && !admin.simulated
+  const live = !!scope && !!via
+  const management = !admin.paired
   return (
     <Page>
       <View style={{ gap: 12, paddingHorizontal: 4 }}>
@@ -158,14 +159,10 @@ export default function Remote() {
           {via ? <RouteMark via={via} size={28} /> : <WebGlyph name="network" size={28} />}
           <View style={{ flex: 1, gap: 4 }}>
             <Label accessibilityRole="header" style={{ fontSize: 23, lineHeight: 29, fontWeight: '700' }}>
-              {admin.simulated ? 'Try remote access' : live ? 'Using ' + option[via].tab : 'This device'}
+              {live ? 'Using ' + option[via].tab : 'This device'}
             </Label>
             <Label muted selectable>
-              {admin.simulated
-                ? 'Connect a real router to check its remote services.'
-                : live
-                  ? current[via]
-                  : current.name}
+              {live ? current[via] : current.name}
             </Label>
           </View>
         </View>
@@ -216,11 +213,10 @@ export default function Remote() {
           data.
         </Label>
       )}
-      {!admin.simulated && (
-        <Surface>
-          <Dashboard page="remote" title="Configure remote access" />
-        </Surface>
-      )}
+      <Surface>
+        <Dashboard page="remote" title="Configure remote access" />
+      </Surface>
+
       {management && (
         <>
           <Section title="Paired phones">

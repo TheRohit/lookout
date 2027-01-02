@@ -1,9 +1,10 @@
+import { useConfirmation } from '@/admin/confirmation'
+import { isReadOnly } from '@/transport'
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, View } from 'react-native'
 import { useIsFocused } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
-import { demo } from '@/connection/profiles'
-import { demoUpdate, parseUpdate, type UpdateReport } from '@/admin/reports'
+import { parseUpdate, type UpdateReport } from '@/admin/reports'
 import { updateProgress, type Watch } from '@/admin/update-watch'
 import { isUnconfirmed } from '@/transport/admin'
 import { Close } from '@/onboarding/close'
@@ -17,27 +18,28 @@ export default function Update() {
   return (
     <Page sheet>
       <Close label="Close" />
-      {current && !current.paired && !current.pairedKeys && <UpdateDetails key={current.id} />}
+      {current && !isReadOnly(current) && <UpdateDetails key={current.id} />}
     </Page>
   )
 }
 
 function UpdateDetails() {
+  const confirmOnce = useConfirmation()
   const {
     current,
     source: { session },
   } = useLibrary()
-  const { snapshot, via, stale, error, refreshing } = useReading()
+  const { snapshot, scope } = useReading()
   const focused = useIsFocused()
-  const ready = focused && !!snapshot && !stale && !error && !refreshing
-  const [data, setData] = useState<UpdateReport | undefined>(() =>
-    current === demo ? demoUpdate() : undefined,
-  )
+  const ready = focused && !!scope
+  const [reply, setReply] = useState<{ scope?: number; report: UpdateReport }>()
+  const setData = (report: UpdateReport) => setReply({ scope, report })
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<'check' | 'install'>()
   const [revision, setRevision] = useState(0)
   const writing = useRef(false)
   const watch = useRef<Watch | undefined>(undefined)
+  const data = reply && (reply.scope === scope || watch.current) ? reply.report : undefined
   const [watching, setWatching] = useState(false)
   const [unreachable, setUnreachable] = useState(false)
 
@@ -70,7 +72,7 @@ function UpdateDetails() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [session, ready, via, pending, revision])
+  }, [session, ready, scope, pending, revision])
 
   async function run(target?: string) {
     if (!ready || !session || writing.current || watch.current) return
@@ -108,7 +110,7 @@ function UpdateDetails() {
         ' will restart. You may lose the connection briefly. Keep the router powered on.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Install', onPress: () => void run(target) },
+        { text: 'Install', onPress: confirmOnce(() => void run(target)) },
       ],
     )
   }
@@ -164,7 +166,6 @@ function UpdateDetails() {
       {!progress && ready && session && data.canInstall && target && (
         <Primary title="Install update" press={() => confirm(target)} />
       )}
-      {current === demo && <Label muted>Update checks are unavailable on the demo network.</Label>}
       {!progress && ready && session && data.canCheck && (
         <Primary secondary title="Check now" press={() => void run()} />
       )}

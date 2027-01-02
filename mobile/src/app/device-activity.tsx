@@ -1,3 +1,4 @@
+import { isReadOnly } from '@/transport'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, AppState, FlatList, Pressable, View } from 'react-native'
 import { Stack, useIsFocused } from 'expo-router'
@@ -30,7 +31,7 @@ export default function DeviceActivity() {
 
 function DeviceActivityContent() {
   const { source, current } = useLibrary()
-  const { snapshot, via, error, stale, refreshing } = useReading()
+  const { snapshot, scope } = useReading()
   const focused = useIsFocused()
   const [mac] = useState(() => source.device())
   const item = snapshot?.devices.find((d) => d.mac === mac) ?? snapshot?.offline.find((d) => d.mac === mac)
@@ -40,7 +41,7 @@ function DeviceActivityContent() {
     return () => sub.remove()
   }, [])
   // Discard paused and saved rows as soon as the route, access or privacy state changes.
-  if (!snapshot || error || stale || refreshing || !focused || !foreground) return <Page />
+  if (!snapshot || !scope || !focused || !foreground) return <Page />
   if (!item || item.private) {
     return (
       <Page>
@@ -48,13 +49,12 @@ function DeviceActivityContent() {
       </Page>
     )
   }
-  const saved =
-    !current?.paired && !current?.pairedKeys && !!source.session && snapshot.admin.domains === true
+  const saved = !isReadOnly(current) && !!source.session && snapshot.admin.domains === true
   return (
     <Connections
       key={[
         current?.id,
-        via,
+        scope,
         item.mac,
         saved,
         snapshot.flowSupport,

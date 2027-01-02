@@ -117,7 +117,7 @@ export default function Settings() {
               </Section>
             </>
           )}
-          {!admin.simulated && (dashboard || !admin.paired) && (
+          {(dashboard || !admin.paired) && (
             <Surface>
               {current && !admin.paired && (
                 <>

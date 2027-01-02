@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { demoState, type Traffic, type Range } from './index.ts'
+import { demoState } from './demo.ts'
+import { type Traffic, type Range } from './index.ts'
 import { periods, volumeSeries } from './volume.ts'
 
 const end = 1781191793

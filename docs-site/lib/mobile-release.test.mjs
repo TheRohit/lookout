@@ -1,22 +1,37 @@
 import { expect, test } from 'bun:test';
-import { selectRelease } from './mobile-release';
+import { getMobileRelease } from './mobile-release';
 
-const entry = (tag_name, ...names) => ({
-  tag_name,
-  draft: false,
-  assets: names.map((name) => ({ name, state: 'uploaded', size: 1024 })),
+function channels(android, ios) {
+  return async (url, options) => {
+    expect(options.redirect).toBe('error');
+    expect(options.credentials).toBe('omit');
+    expect(options.next).toEqual({ revalidate: 300 });
+    const base = 'https://lookout.rohitm.dev/mobile/updates/latest/';
+    if (url === base + 'android') return android;
+    if (url === base + 'ios') return ios;
+    throw Error('Unexpected request');
+  };
+}
+
+test('each platform uses its own approved version, including during a partial promotion', async () => {
+  expect(await getMobileRelease(channels(new Response('0.2.0\n'), new Response('0.1.0')))).toEqual({
+    android: { version: '0.2.0' },
+    ios: { version: '0.1.0' },
+  });
 });
 
-test('offer only uploaded mobile artifacts with checksums', () => {
-  const apk = entry('mobile-v0.1.0', 'Lookout.apk', 'SHA256SUMS');
-  const both = entry('mobile-v0.2.0', 'Lookout.apk', 'Lookout.ipa', 'SHA256SUMS');
-  const router = entry('v1.2.0', 'Lookout.apk', 'SHA256SUMS');
-  expect(selectRelease([router, { ...both, draft: true }, apk])).toEqual({
-    tag: 'mobile-v0.1.0', apk: true, ipa: false,
+test('missing, malformed, and unreachable channels do not hide the other platform', async () => {
+  const missing = new Response(null, { status: 404 });
+  expect(await getMobileRelease(channels(missing, new Response('1.2.3')))).toEqual({
+    android: null,
+    ios: { version: '1.2.3' },
   });
-  expect(selectRelease([both, apk])).toEqual({ tag: 'mobile-v0.2.0', apk: true, ipa: true });
-  expect(selectRelease([entry('mobile-v0.2.0', 'Lookout.ipa')])).toBeNull();
-  expect(selectRelease([entry('mobile-v0.2.0/other', 'Lookout.ipa', 'SHA256SUMS')])).toBeNull();
-  apk.assets[0].state = 'starter';
-  expect(selectRelease([apk])).toBeNull();
+  for (const invalid of ['1.0.0/other', '01.0.0', '1.0.0-alpha', 'https://example.org', '']) {
+    expect(await getMobileRelease(channels(new Response('1.2.3'), new Response(invalid)))).toEqual({
+      android: { version: '1.2.3' },
+      ios: 'offline',
+    });
+  }
+  const failed = new Response('0.9.9', { status: 503 });
+  expect(await getMobileRelease(channels(failed, undefined))).toEqual({ android: 'offline', ios: 'offline' });
 });

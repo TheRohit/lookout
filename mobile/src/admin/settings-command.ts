@@ -7,7 +7,6 @@ export type SettingsCommand =
   | { op: 'reset_all'; body: Record<string, never> }
   | { op: 'adguard_connection'; via: Via; body: BlockerAction }
 
-export const settingsWrites = { adguard_connection: true, reset_all: true } as const
 export const settingsErrors: Record<string, string> = {
   adguard_invalid: 'Check the server address and make sure setup is complete.',
   adguard_binding: 'Use an HTTPS address or let the server listen on 127.0.0.1.',
@@ -28,6 +27,10 @@ export const settingsErrors: Record<string, string> = {
     'Some history couldn’t be erased. Check router storage and try again.',
   'Reconnect history storage before erasing history.': 'Reconnect the history drive before erasing history.',
 }
+export const settingsWrites = {
+  adguard_connection: { errors: settingsErrors, effect: 'none' },
+  reset_all: { errors: settingsErrors, effect: 'erase' },
+} as const
 
 // Keep form validation aligned with router/lib/lookout/adguard_http.lua. The
 // router alone resolves names, pins their private address and checks the TLS peer.

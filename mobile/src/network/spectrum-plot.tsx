@@ -4,7 +4,6 @@ import Svg, { Line, Path, Rect } from 'react-native-svg'
 import type { Radio } from '@/model'
 import { Label, s, usePalette } from '@/ui/core'
 import { useReport } from '@/reports/report'
-import { exampleRadios } from '@/reports/demo'
 import { radios as parseRadios } from '@/reports/parse'
 import { channelAxis, footprint } from './spectrum'
 
@@ -12,7 +11,7 @@ import { channelAxis, footprint } from './spectrum'
 // A paired connection can still see all of its own channels without a survey.
 export function SpectrumPlot({ band, radios }: { band: string; radios: Radio[] }) {
   const p = usePalette()
-  const { data, enabled } = useReport('channels', parseRadios, exampleRadios)
+  const { data, enabled } = useReport('channels', parseRadios)
   const [measured, measure] = useState(0)
   const ours = radios.flatMap((r) => (r.channel ? [{ ch: r.channel, width: r.widthMHz }] : []))
   if (!ours.length) return null

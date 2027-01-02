@@ -1,15 +1,9 @@
-import { dashboard, type ClientOptions } from './admin.ts'
+import { dashboard } from './admin.ts'
+import { exchange, ExchangeError, type ClientOptions } from './exchange.ts'
 import { applyDelta, refreshAfter, stateId } from './delta.ts'
 export type { Command, Query } from './admin.ts'
-// One instance per router. State reads never pick a host from a response or follow
-// a redirect. A change of profile must create a new instance with its own key.
-const priority = ['local', 'tailscale', 'cloudflare'] as const
-export type Via = (typeof priority)[number]
-export type Profile = Partial<Record<Via, string>> & {
-  key: string
-  paired?: boolean
-  pairedKeys?: Record<string, string>
-}
+import { priority, credentialOf, type Profile, type LegacyProfile, type Via } from './profile.ts'
+export { credentialOf, isReadOnly, type Profile, type Via } from './profile.ts'
 
 const messages = {
   address: 'Check the router address. Use a private IP for HTTP or a secure HTTPS address.',
@@ -109,27 +103,32 @@ function check(signal: AbortSignal) {
   if (signal.aborted) throw new TransportError('aborted')
 }
 
-export function createTransport(profile: Profile, options: ClientOptions) {
+// One instance per router. State reads never pick a host from a response or follow
+// a redirect. A change of profile must create a new instance with its own key.
+export function createTransport(profile: Profile | LegacyProfile, options: ClientOptions) {
   const routes: Route[] = []
   for (const via of priority) {
     const address = profile[via]?.trim()
     if (address) routes.push({ via, origin: normalizeOrigin(via, address), retryAt: 0 })
   }
   if (!routes.length) throw new TransportError('address')
-  const key = profile.key.replace(/\s/g, '')
-  if (!key) throw new TransportError('key')
+  const access =
+    'credential' in profile
+      ? profile.credential
+      : credentialOf({ ...profile, ...Object.fromEntries(routes.map((r) => [r.via, r.origin])) })
+  if (access.access === 'admin' && !access.key) throw new TransportError('key')
   // Mirrors edge.lua's percent-encoded cookie. Use one request, with no
   // op=login or Set-Cookie. Keep it out of URLs, persisted caches and errors.
   function cookie(origin: string) {
     // Each paired address owns a separate read-only token. A handoff must
     // never forward a token to a different endpoint, even on the same profile.
-    const credential = profile.pairedKeys ? profile.pairedKeys[origin] : key
+    const credential = access.access === 'readonly' ? access.tokens[origin] : access.key
     if (!credential) throw new TransportError('key')
     return `lookout_key=${encodeURIComponent(credential)}`
   }
   let cache: Cache | undefined
   let active: Via | undefined
-  const paired = !!profile.paired || !!profile.pairedKeys || /^m\.[a-f0-9]{32}\.[a-f0-9]{64}$/i.test(key)
+  const paired = access.access === 'readonly'
   const actions = dashboard(
     options,
     paired,
@@ -160,19 +159,6 @@ export function createTransport(profile: Profile, options: ClientOptions) {
   ): Promise<Snapshot> {
     const { via, origin } = route
     const previous = cache?.via === via ? cache : undefined
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      'Cache-Control': 'no-store',
-      Cookie: cookie(origin),
-    }
-    if (via === 'cloudflare') {
-      // Refreshes may be shared, so cancel the read, not the token refresh.
-      const token = await options.getAccessToken?.(origin)
-      check(signal)
-      if (!token || /[\r\n]/.test(token)) throw new TransportError('access')
-      headers.Authorization = `Bearer ${token}`
-    }
-
     const params = new URLSearchParams({ op: 'state' })
     if (!previous) params.set('fast', '1')
     if (previous && !force) {
@@ -182,63 +168,55 @@ export function createTransport(profile: Profile, options: ClientOptions) {
       if (since) params.set('since', since)
     }
     const start = Date.now()
-    const request = new AbortController()
-    const cancel = () => request.abort()
-    signal.addEventListener('abort', cancel)
     // Don't hold a first paint hostage to an unavailable LAN or inactive VPN.
     // The collector may take 2.5s to warm up on non-fast reads.
     const timeout = fallback ? (via === 'local' && !previous ? 1600 : 3800) : 10000
-    const timer = setTimeout(cancel, timeout)
-    async function get(query: URLSearchParams) {
-      check(request.signal)
-      const response = await options.fetch(`${origin}/api/x?${query}`, {
-        headers,
-        signal: request.signal,
-        redirect: 'manual',
-        credentials: 'omit',
-      })
-      const { status, headers: h } = response
-      const access = via === 'cloudflare'
-      const redirected = status >= 300 && status < 400
-      const html = h.get('content-type')?.toLowerCase().includes('text/html')
-      if (redirected || (html && status < 500) || (access && status === 401 && h.get('www-authenticate'))) {
-        throw new TransportError(access ? 'access' : 'invalid')
-      }
-      if (status >= 500 || status === 429) throw new TransportError('offline')
-      if (status === 204) {
-        if (!query.has('rev') && !query.has('since')) throw new TransportError('invalid')
-        return { raw: null, h, ev: undefined, incremental: false }
-      }
-      const data = await response.json().catch(() => null)
-      check(request.signal)
-      if (status === 401 && (!access || data?.error === 'key')) throw new TransportError('key')
-      if (status === 403 && data?.error === 'setup') throw new TransportError('setup')
-      if (status === 403 && data?.error === 'feeder') throw new TransportError('feeder')
-      if (access && (status === 401 || status === 403)) throw new TransportError('access')
-      if (status !== 200) throw new TransportError('invalid')
-      if (data?.delta != null || h.get('x-lookout-delta') === '1') {
-        if (!previous || !query.has('since')) throw new TransportError('invalid')
-        const raw = applyDelta(previous.raw, data)
-        if (!raw || raw.schema !== 2) return null
-        return { raw, h, ev: typeof data.ev === 'string' ? data.ev : undefined, incremental: true }
-      }
-      if (data?.schema !== 2 || !Number.isFinite(data.ts) || !data.router) throw new TransportError('invalid')
-      const ev = h.get('x-lookout-ev') ?? undefined
-      if (!('events' in data) && ev && query.get('ev') === ev) data.events = previous?.raw.events
-      return { raw: data as Record<string, unknown>, h, ev, incremental: false }
-    }
-
     try {
-      let result = await get(params)
-      if (!result) {
-        // A mismatched patch must never advance the revision. Recover once
-        // on the same route, within the original request's time budget.
-        check(request.signal)
-        cache = undefined
-        result = await get(new URLSearchParams({ op: 'state' }))
-        if (!result) throw new TransportError('invalid')
-      }
-      check(request.signal)
+      const result = await exchange(
+        { via, origin, client: options, cookie: cookie(origin), signal, timeout },
+        async ({ send, check }) => {
+          async function get(query: URLSearchParams) {
+            const {
+              response: { status, headers: h },
+              data,
+            } = await send('/api/x?' + query)
+            const access = via === 'cloudflare'
+            if (status >= 500 || status === 429) throw new TransportError('offline')
+            if (status === 204) {
+              if (!query.has('rev') && !query.has('since')) throw new TransportError('invalid')
+              return { raw: null, h, ev: undefined, incremental: false }
+            }
+            if (status === 401 && (!access || data?.error === 'key')) throw new TransportError('key')
+            if (status === 403 && data?.error === 'setup') throw new TransportError('setup')
+            if (status === 403 && data?.error === 'feeder') throw new TransportError('feeder')
+            if (access && (status === 401 || status === 403)) throw new TransportError('access')
+            if (status !== 200 || !data) throw new TransportError('invalid')
+            if (data.delta != null || h.get('x-lookout-delta') === '1') {
+              if (!previous || !query.has('since')) throw new TransportError('invalid')
+              const raw = applyDelta(previous.raw, data)
+              if (!raw || raw.schema !== 2) return null
+              return { raw, h, ev: typeof data.ev === 'string' ? data.ev : undefined, incremental: true }
+            }
+            if (data.schema !== 2 || !Number.isFinite(data.ts) || !data.router)
+              throw new TransportError('invalid')
+            const ev = h.get('x-lookout-ev') ?? undefined
+            if (!('events' in data) && ev && query.get('ev') === ev) data.events = previous?.raw.events
+            return { raw: data, h, ev, incremental: false }
+          }
+
+          let result = await get(params)
+          if (!result) {
+            // A mismatched patch must never advance the revision. Recover once
+            // on the same route, within the original request's time budget.
+            check()
+            cache = undefined
+            result = await get(new URLSearchParams({ op: 'state' }))
+            if (!result) throw new TransportError('invalid')
+          }
+          return result
+        },
+      )
+      check(signal)
       const { raw, h, ev, incremental } = result
       const now = Date.now()
       if (raw) {
@@ -258,11 +236,8 @@ export function createTransport(profile: Profile, options: ClientOptions) {
       return { raw, via, stale, delayMs }
     } catch (error) {
       check(signal)
-      if (request.signal.aborted) throw new TransportError('timeout')
+      if (error instanceof ExchangeError) throw new TransportError(error.code)
       throw error
-    } finally {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', cancel)
     }
   }
 

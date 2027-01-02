@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Snapshot } from '../model/index.ts'
 import {
-  editDemoVpn,
   parseVpnDetails,
   vpnActions,
   vpnEdit,
@@ -129,23 +128,4 @@ test('describes each state in plain words', () => {
   )
   assert.equal(vpnStatus(tunnel({ state: 'down', owned: false })), 'The tunnel is not running')
   assert.equal(vpnStatus(tunnel({ state: 'new' })), 'Status unknown')
-})
-
-test('edits the demo connection', () => {
-  const d = reading(tunnel())
-  const renamed = editDemoVpn(d, {
-    op: 'vpn_conn',
-    body: { id: 'c1', name: 'Office', down: 'direct', dns: true },
-  })
-  assert.equal(renamed.vpn[0].name, 'Office')
-  assert.equal(renamed.vpn[0].fallback, 'direct')
-  assert.equal((renamed.vpn[0] as VpnTunnel).dns, true)
-  assert.equal(renamed.devices[0].vpn, 'Office')
-  const off = editDemoVpn(d, {
-    op: 'vpn_job',
-    body: { verb: 'disable', id: 'c1' },
-  })
-  assert.equal(off.vpn[0].state, 'off')
-  assert.equal(editDemoVpn(off, { op: 'vpn_job', body: { verb: 'enable', id: 'c1' } }).vpn[0].state, 'up')
-  assert.equal(editDemoVpn(d, { op: 'vpn_conn', body: { id: 'c1', name: '<b>' } }), d)
 })

@@ -1,7 +1,7 @@
 // Static content only. The bucket holds public artifacts and signed manifests,
 // never signing keys. No account, cookies, device ID or router data required.
-const prefix = '/mobile/updates'
-const host = 'https://lookout.rohitm.dev'
+import { updateOrigin, versionPattern } from './native.mjs'
+const { pathname: prefix, origin: host } = new URL(updateOrigin)
 const headers = {
   'Cache-Control': 'private, no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -31,7 +31,10 @@ export default {
     if (/^\/latest\/(android|ios)$/.test(path)) {
       const latest = await env.UPDATES.get(path.slice(1))
       if (!latest) return empty(404)
-      return new Response(latest.body, { headers: { ...headers, 'Content-Type': 'text/plain' } })
+      if (latest.size > 32) return empty(503)
+      const version = (await latest.text()).trim()
+      if (!versionPattern.test(version)) return empty(503)
+      return new Response(version, { headers: { ...headers, 'Content-Type': 'text/plain' } })
     }
     if (path !== '') return empty(404)
     const platform = request.headers.get('expo-platform')

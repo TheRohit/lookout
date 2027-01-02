@@ -3442,7 +3442,9 @@ The phone's roaming list uses the retained `roams` tuples of online and offline
 devices and the router's `roaming.since` boundary. Activity groups quick moves
 and limits repeated entries, so counting its lines would underreport roaming.
 Only the router's `roaming.moves` is the full count for the day.
-Tablet layouts measure the content area inside navigation. The two columns
+Root stack screens and the native tab container measure the content area inside navigation.
+Edit sheets and device details supply their own measured width. In split view
+the device header and section controls share the top safe area. The two columns
 share the space left after the page margins and gutter. Give charts the measured
 column width so a rotation cannot push the other column off screen. Switch to
 one column in narrow windows or at large text sizes. The selected device is
@@ -3472,6 +3474,34 @@ camera access on first entry and still requires confirmation before redemption.
 The Networks sheet lists saved profiles and keeps both setup methods in the plus menu.
 An old sample selection resolves to the first saved profile or returns to onboarding
 if none exists. Failed keychain reads are retried without writing an empty index.
+
+Only the saved network library assembles a new list. Each save takes a selection,
+removal or profile edit against the revision that the screen opened. A committed
+revision invalidates older callbacks even if the number of networks is unchanged.
+The saved network index maps the ordered list to immutable storage references.
+Old references are profile IDs. New records use fresh IDs and a journal of
+unreferenced records. Swapping the index commits an edit. Cleanup can retry
+after a restart without restoring a removed connection. Loading a legacy
+profile converts its credentials to either a dashboard key or read-only
+tokens keyed by origin. Synthetic responses live in test fixtures.
+
+The session assigns a scope to each uninterrupted series of fresh readings.
+A pause, reset, erase, stale snapshot or route change ends that scope. Returning
+to the same address starts another scope. Reports discard replies from the old
+one. A native confirmation is single use and expires on blur or loss of scope.
+Dashboard actions and sync share the same confirmation flow. A migration asks
+again before sending the second command. Channel recovery keeps one change in
+flight per saved profile and remembers the return choice for each radio band.
+The exchange in `mobile/src/transport/exchange.ts` classifies login pages and
+redirects for state, administrative requests and pairing. Pairing sends no
+dashboard cookie. The shared pairing cases are in `tests/contract/mobile.json`
+and `tests/fixtures/mobile-origins.json`.
+
+Report queries share one lifecycle in `mobile/src/network/report.ts`. A change
+of route, source, readiness or retry invalidates the previous response and its
+pending confirmations. The transport and session share command policies in
+`mobile/src/transport/operations.ts`, including family-specific errors, response
+shapes and whether to refresh or invalidate the live snapshot.
 
 Administrative actions use an explicit allowlist. For a 202 with `queued` the
 phone follows `op=result`. For a VPN or remote service job it follows the returned
@@ -3521,9 +3551,11 @@ management access. The setup client uses a verified HTTPS return path. Native li
 associations and the inert fallback response live in `mobile/callback/`. See
 `mobile/ACCESS.md` before changing callback routing, scopes or signing identities.
 
-The docs app serves mobile downloads at `/download`. The page selects published
-`mobile-vX.Y.Z` assets with checksums separately from router releases. A phone
-checks for compatible signed updates on launch. The worker in `mobile/ota/`
+The docs app at `/download` and the phone's manual check read the same
+`/mobile/updates/latest/{android,ios}` versions separately from router releases.
+`mobile/ota/promote.mjs` verifies a published `mobile-vX.Y.Z` file and its
+checksum against the reviewed digest before selecting it for one platform.
+A missing version leaves compatible signed updates available. The worker in `mobile/ota/`
 serves content-addressed files and a signed manifest per native runtime from a
 private bucket. The signing key stays outside the site, worker and repo. See
 `mobile/RELEASE.md` for distribution, version changes and recovery.

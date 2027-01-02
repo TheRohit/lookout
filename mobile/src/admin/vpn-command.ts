@@ -17,7 +17,6 @@ export type VpnCommand =
       }
     }
   | { op: 'vpn_job'; body: { verb: VpnVerb; id: string } }
-export const vpnWrites = { vpn_conn: true, vpn_job: true } as const
 export const vpnErrors: Record<string, string> = {
   id: 'This VPN connection is no longer listed. Refresh the network.',
   name: 'Enter a short name with letters or numbers. Avoid quotes and special characters.',
@@ -30,6 +29,10 @@ export const vpnErrors: Record<string, string> = {
   vendor_firmware: 'This router’s firmware doesn’t allow VPN changes from Lookout.',
   vpn_unsupported: 'This router does not support VPN routing.',
 }
+export const vpnWrites = {
+  vpn_conn: { errors: vpnErrors },
+  vpn_job: { errors: vpnErrors, job: 'vpn' },
+} as const
 
 // What the reading says about a connection beyond the shared Tunnel fields. Every field is
 // optional so an older reading, or a model that does not carry them yet, hides the matching
@@ -213,33 +216,4 @@ export function vpnActions(t: VpnTunnel, assigned: number): VpnAction[] {
     destructive: true,
   })
   return actions
-}
-
-export function editDemoVpn(d: Snapshot, command: VpnCommand): Snapshot {
-  if (vpnProblem(d, command)) return d
-  const b = command.body
-  const change = (t: VpnTunnel): VpnTunnel => {
-    if (t.id !== b.id) return t
-    if (command.op === 'vpn_job')
-      return command.body.verb === 'disable'
-        ? { ...t, state: 'off', since: d.ts, downMbps: null, upMbps: null }
-        : { ...t, state: 'up', since: d.ts }
-    const { name, down, dns, dns4 } = command.body
-    return {
-      ...t,
-      name: name ?? t.name,
-      fallback: down ?? t.fallback,
-      ...(dns4 ? { dns4 } : {}),
-      ...(dns !== undefined ? { dns } : {}),
-    }
-  }
-  const vpn = d.vpn.map(change)
-  const rename = (v: Snapshot['devices'][number]) =>
-    v.tunnelId === b.id ? { ...v, vpn: vpn.find((t) => t.id === b.id)!.name } : v
-  return {
-    ...d,
-    vpn,
-    devices: d.devices.map(rename),
-    offline: d.offline.map(rename),
-  }
 }

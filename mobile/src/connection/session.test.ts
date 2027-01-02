@@ -179,3 +179,85 @@ test('the session keeps overflow events between readings and clears them after a
     session.pause()
   }
 })
+
+test('late reports are discarded across a return to the same route, pause, refresh and erase', async () => {
+  for (const event of ['return', 'pause', 'refresh', 'erase']) {
+    let reading: Reading = {}
+    const pending = Promise.withResolvers<unknown>()
+    const transport = createTransport(
+      { key: 'test', local: 'https://home.local', tailscale: vpn },
+      {
+        fetch: async () => fresh(),
+      },
+    )
+    // This client deliberately ignores cancellation and resolves after reconnect.
+    const session = new Session(
+      { ...transport, query: async () => pending.promise, command: async () => ({ ok: true }) },
+      (value) => {
+        reading = value
+      },
+    )
+    try {
+      session.resume(true, true)
+      await drain()
+      const first = reading.scope
+      assert.ok(first)
+      const result = session.query('day', { date: '2026-12-31' }, new AbortController().signal)
+      if (event === 'return') {
+        session.resume(false, true)
+        await drain()
+        assert.equal(reading.via, 'tailscale')
+        session.resume(true, true)
+      } else if (event === 'pause') {
+        session.pause()
+        assert.equal(reading.scope, undefined)
+        session.resume(true, true)
+      } else if (event === 'refresh') session.refresh()
+      else await session.command({ op: 'erase_history', body: { mac: '02:00:00:00:00:01' } })
+      await drain()
+      assert.equal(reading.via, 'local')
+      assert.ok(reading.scope)
+      assert.notEqual(reading.scope, first)
+      pending.resolve('old reply')
+      await assert.rejects(result, /connection changed/)
+    } finally {
+      session.pause()
+    }
+  }
+})
+
+test('an uncertain edit refreshes the reading without repeating the command', async () => {
+  let reading: Reading = {}
+  let writes = 0
+  let reads = 0
+  const client = createTransport(
+    { key: 'test', tailscale: vpn },
+    {
+      fetch: async (_, init) => {
+        if (init.method === 'POST') {
+          writes++
+          throw Error('Lost reply')
+        }
+        reads++
+        return fresh()
+      },
+    },
+  )
+  const session = new Session(client, (next) => {
+    reading = next
+  })
+  try {
+    session.resume(false, true)
+    await drain()
+    const original = reading.scope
+    assert.ok(original)
+    await assert.rejects(session.command({ op: 'block', body: { mac: '02:00:00:00:00:01' } }), /confirm/)
+    await drain()
+    assert.equal(writes, 1)
+    assert.equal(reads, 2)
+    assert.ok(reading.scope)
+    assert.notEqual(reading.scope, original)
+  } finally {
+    session.pause()
+  }
+})

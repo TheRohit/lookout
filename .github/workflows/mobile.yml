@@ -6,6 +6,8 @@ on:
       - 'mobile/**'
       - 'dev/mock*.py'
       - 'tests/fixtures/delta/**'
+      - 'tests/fixtures/mobile-origins.json'
+      - 'tests/contract/mobile.json'
       - 'tests/golden/**'
       - 'router/www/**'
       - '.github/workflows/mobile.yml'
@@ -41,6 +43,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      - run: node scripts/check-version.mjs
       - run: npm ci
       - run: npx expo install --check
       - run: npm run check
@@ -67,6 +70,7 @@ jobs:
           java-version: 21
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0'
+      - run: node scripts/check-version.mjs
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
       - if: inputs.unsigned

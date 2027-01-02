@@ -1,4 +1,4 @@
-import type { Snapshot, Device } from '../model/index.ts'
+import type { Snapshot } from '../model/index.ts'
 import { peerText, homeAddress, type PeerCommand } from './peers.ts'
 
 export type ApCommand =
@@ -15,18 +15,6 @@ export type ApCommand =
   | { op: 'ap_setup' | 'ap_pair'; body: { id: string } }
   | { op: 'ap_unlink'; body: { id: string } }
 export type ApVia = 'ubus' | 'lookout'
-export const apWrites = {
-  peer_confirm: true,
-  ap_add: true,
-  ap_addr: true,
-  ap_rename: true,
-  ap_remove: true,
-  ap_probe: true,
-  ap_check: true,
-  ap_setup: true,
-  ap_pair: true,
-  ap_unlink: true,
-} as const
 export const apErrors: Record<string, string> = {
   name: 'Enter a short name with letters or numbers. Avoid quotes and special characters.',
   addr: 'Use the device’s private IPv4 address.',
@@ -45,6 +33,19 @@ export const apErrors: Record<string, string> = {
   'no random source': 'The router couldn’t create a secure link. Try again.',
   'this is an access point: the main router does that': 'Open your main router to manage access points.',
 }
+export const apWrites = {
+  peer_confirm: { errors: apErrors },
+  ap_add: { errors: apErrors },
+  ap_addr: { errors: apErrors },
+  ap_rename: { errors: apErrors },
+  ap_remove: { errors: apErrors },
+  ap_probe: { errors: apErrors },
+  ap_check: { errors: apErrors },
+  ap_setup: { errors: apErrors },
+  ap_pair: { errors: apErrors },
+  ap_unlink: { errors: apErrors },
+} as const
+
 export function validName(name: string) {
   return peerText(name) && !name.includes("'")
 }
@@ -74,89 +75,4 @@ export function apProblem(d: Snapshot, command: ApCommand) {
     if (d.devices.some((v) => v.ip === b.addr && v.blocked)) return apErrors.blocked
   }
   return null
-}
-export function editDemoAp(d: Snapshot, command: ApCommand): Snapshot {
-  if (command.op === 'peer_confirm' || apProblem(d, command)) return d
-  if (command.op === 'ap_probe' || command.op === 'ap_setup' || command.op === 'ap_pair') return d
-  if (command.op === 'ap_check' || command.op === 'ap_unlink') {
-    const id = command.body.id
-    const source =
-      command.op === 'ap_unlink' ? 'none' : command.body.via === 'lookout' ? 'feed' : command.body.via
-    if (!source) return d
-    const detach = (v: Device): Device =>
-      v.node !== id || source !== 'none' ? v : { ...v, node: null, radio: null }
-    return {
-      ...d,
-      nodes: d.nodes.map((n) => (n.apId === id ? { ...n, via: undefined, source } : n)),
-      radios: source === 'none' ? d.radios.filter((r) => r.node !== id) : d.radios,
-      devices: d.devices.map(detach),
-      offline: d.offline.map(detach),
-    }
-  }
-  if (command.op === 'ap_add') {
-    let counter = 1
-    while (d.nodes.some((n) => n.id === counter.toString(16).padStart(8, '0'))) counter++
-    const id = counter.toString(16).padStart(8, '0')
-    return {
-      ...d,
-      nodes: [
-        ...d.nodes,
-        {
-          id,
-          apId: id,
-          source: 'manual',
-          name: command.body.name,
-          ip: command.body.addr,
-          self: false,
-          state: 'ok',
-          model: null,
-          firmware: null,
-          latencyMs: null,
-          lastOk: null,
-          uptimeSeconds: null,
-          parent: null,
-          parentPort: null,
-          ports: [],
-        },
-      ],
-    }
-  }
-  const id = command.body.id
-  if (command.op === 'ap_remove') {
-    const detach = (v: Device): Device =>
-      v.node !== id
-        ? v
-        : {
-            ...v,
-            node: null,
-            radio: null,
-            link: 'unknown',
-            ssid: null,
-            channel: null,
-            band: null,
-            signalDbm: null,
-            port: null,
-          }
-    return {
-      ...d,
-      nodes: d.nodes
-        .filter((n) => n.apId !== id)
-        .map((n) => (n.parent === id ? { ...n, parent: null, parentPort: null } : n)),
-      radios: d.radios.filter((r) => r.node !== id),
-      devices: d.devices.map(detach),
-      offline: d.offline.map(detach),
-    }
-  }
-  return {
-    ...d,
-    nodes: d.nodes.map((n) =>
-      n.apId !== id
-        ? n
-        : command.op === 'ap_addr'
-          ? { ...n, ip: command.body.addr }
-          : command.op === 'ap_rename'
-            ? { ...n, name: command.body.name }
-            : n,
-    ),
-  }
 }

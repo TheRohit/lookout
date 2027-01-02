@@ -1,12 +1,10 @@
 import { Fragment, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { useLibrary, useReading } from '@/connection/provider'
-import { demo } from '@/connection/profiles'
 import { AppIcon, bytes, Empty, Label, Line, s, Surface } from '@/ui/core'
 import Action from '@/ui/action'
 import { ShareCsv } from './share'
 import { usageForDate, usageCsv } from './daily'
-import { exampleUsage } from './demo'
 
 type Usage = ReturnType<typeof usageForDate>
 
@@ -37,17 +35,20 @@ function Breakdown({
   )
 }
 
-export function DayUsage({ date, ready, total }: { date: string; ready: boolean; total: number | null }) {
-  const { current, source } = useLibrary()
-  const { snapshot, via } = useReading()
+export function DayUsage({ date, ready }: { date: string; ready: boolean }) {
+  const { source } = useLibrary()
+  const { snapshot, scope } = useReading()
   const [expanded, expand] = useState<string>()
   const [limit, show] = useState(10)
   const [attempt, retry] = useState(0)
-  const [reply, setReply] = useState<{ source: typeof source; via: typeof via; rows?: Usage }>()
-  const preview = current === demo
-  const demoTime = preview ? snapshot?.ts : undefined
-  const demoTotal = preview ? total : undefined
-  const saved = preview || !!snapshot?.savedDays.includes(date)
+  const [reply, setReply] = useState<{
+    source: typeof source
+    scope: typeof scope
+    date: string
+    sites: boolean
+    rows?: Usage
+  }>()
+  const saved = !!snapshot?.savedDays.includes(date)
   const sites = snapshot?.admin.domains === true
   useEffect(() => {
     setReply(undefined)
@@ -55,26 +56,26 @@ export function DayUsage({ date, ready, total }: { date: string; ready: boolean;
     const controller = new AbortController()
     async function read() {
       try {
-        const raw = preview
-          ? exampleUsage(date, demoTotal ?? 0, demoTime ?? 0)
-          : await source.session?.query('day', { date }, controller.signal)
+        const raw = await source.session?.query('day', { date }, controller.signal)
         const latest = source.get()
-        if (controller.signal.aborted || latest.via !== via || !latest.snapshot) return
+        if (controller.signal.aborted || latest.scope !== scope || !latest.snapshot) return
         const known = new Map(
           [...latest.snapshot.devices, ...latest.snapshot.offline].map((device) => [device.mac, device]),
         )
         setReply({
           source,
-          via,
+          scope,
+          date,
+          sites,
           rows: usageForDate(raw, date, known, sites && latest.snapshot.admin.domains === true),
         })
       } catch {
-        if (!controller.signal.aborted) setReply({ source, via })
+        if (!controller.signal.aborted) setReply({ source, scope, date, sites })
       }
     }
     void read()
     return () => controller.abort()
-  }, [source, via, ready, saved, date, sites, preview, demoTotal, demoTime, attempt])
+  }, [source, scope, ready, saved, date, sites, attempt])
   if (!ready || !snapshot) return null
   if (!saved)
     return (
@@ -82,7 +83,13 @@ export function DayUsage({ date, ready, total }: { date: string; ready: boolean;
         <Empty>No device breakdown saved for this date. Try a more recent day.</Empty>
       </Surface>
     )
-  if (!reply || reply.source !== source || reply.via !== via)
+  if (
+    !reply ||
+    reply.source !== source ||
+    reply.scope !== scope ||
+    reply.date !== date ||
+    reply.sites !== sites
+  )
     return <ActivityIndicator accessibilityLabel="Loading daily usage" />
   if (!reply.rows)
     return (

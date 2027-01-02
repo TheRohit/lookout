@@ -13,54 +13,9 @@ import { series, yAt } from '@/ui/plot'
 import { Choices, Disclosure } from '@/network/layout'
 import { services, resourceHistory, serviceMeterRatio } from '@/network/reports'
 import { memoryBreakdown, processSummary } from '@/network/performance'
-import { useReport } from '@/network/report'
+import { useRouterReport, rawReport } from '@/network/report'
 import Action from '@/ui/action'
 
-function demoHistory(sec: number, n: number) {
-  const now = Math.floor(Date.now() / 1000)
-  const t = Array.from({ length: n }, (_, i) => now - (n - 1 - i) * sec)
-  return {
-    sec,
-    t,
-    cpu: t.map((_, i) => Math.round(150 + 80 * Math.sin(i * 0.82) + 250 * (i % 12 === 0 ? 1 : 0))),
-    g: { wifi: t.map((_, i) => Math.round(35 + 19 * Math.sin(i * 0.2))) },
-    mem: t.map((_, i) => 210000 + 1000 * (i % 42)),
-  }
-}
-const demo = {
-  hist: { h: demoHistory(60, 60), d: demoHistory(300, 288) },
-  v: 1,
-  mem: {
-    total: 500e6,
-    avail: 265e6,
-    free: 180e6,
-    cache: 85e6,
-    services: 123e6,
-    files: 22e6,
-    core: 90e6,
-    buffers: 5e6,
-    cached: 92e6,
-    slab: 28e6,
-    sreclaim: 10e6,
-    sunreclaim: 18e6,
-  },
-  groups: [
-    { id: 'net', cpu_pct: 6.2 },
-    {
-      id: 'wifi',
-      cpu_pct: 3,
-      mem_bytes: 38e6,
-      n: 4,
-      top: [
-        { name: 'hostapd', pid: 240, cpu_pct: 2.3, mem_bytes: 12e6 },
-        { name: 'wpa_supplicant', pid: 392, cpu_pct: 0.7, mem_bytes: 8e6 },
-      ],
-    },
-    { id: 'sys', cpu_pct: 2, mem_bytes: 66e6, n: 18 },
-    { id: 'lookout', cpu_pct: 1.4, mem_bytes: 8e6, n: 2 },
-    { id: 'dns', cpu_pct: 0.4, mem_bytes: 11e6, n: 1 },
-  ],
-}
 function Memory({ memory: m }: { memory: NonNullable<ReturnType<typeof memoryBreakdown>> }) {
   const p = usePalette()
   const [open, setOpen] = useState(false)
@@ -183,7 +138,7 @@ function Trace({
 export default function Performance() {
   const { snapshot: d } = useReading(),
     p = usePalette()
-  const { limited, data: reply, ready, failed, reload } = useReport('perf', demo)
+  const { limited, data: reply, ready, failed, reload } = useRouterReport('perf', rawReport)
   const data = ready ? reply : undefined
   const [expanded, expand] = useState<string>()
   const [sort, setSort] = useState('CPU')

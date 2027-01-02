@@ -159,98 +159,95 @@ export default function AccessPoints() {
       })
     return (
       <>
-        {!admin.simulated && (
-          <Disclosure
-            title="Device sharing"
-            description={
-              link
-                ? 'Check or change how devices are shared.'
-                : 'Read devices connected to this access point.'
-            }
-            expanded={sharing === id}
-            onPress={() => showSharing(sharing === id ? undefined : id)}
-          >
-            {link && (
-              <Row
-                disabled={!admin.enabled}
-                title="Check now"
-                detail="Read this access point’s devices again."
-                icon={{ ios: 'arrow.clockwise', android: 'refresh' }}
-                onPress={() =>
-                  confirm({
-                    command: { op: 'ap_check', body: { id, via: link } },
-                    title: 'Check ' + node.name + ' now?',
-                    detail: 'Your router asks this access point for its connected devices.',
-                    confirm: 'Check',
-                    success: 'Asked ' + node.name + '. Results appear here shortly.',
-                  })
-                }
-              />
-            )}
-            {!!addr && !apProblem(data, { op: 'ap_probe', body: { addr } }) && (
-              <Row
-                disabled={!admin.enabled}
-                title="Check what it runs"
-                detail={probed?.id === id && probed.addr === addr ? probed.text : undefined}
-                icon={{ ios: 'magnifyingglass', android: 'search' }}
-                onPress={() =>
-                  confirm({
-                    command: { op: 'ap_probe', body: { addr } },
-                    title: 'Check ' + node.name + '?',
-                    detail:
-                      'Your router opens the settings page at ' +
-                      addr +
-                      ' without signing in. This takes a few seconds.',
-                    confirm: 'Check',
-                    success: 'Checked ' + node.name + '.',
-                    onSuccess: (r) => {
-                      const probe = parseProbe(r)
-                      setProbed({ id, addr, text: probe?.text ?? 'The router couldn’t tell what this runs.' })
-                    },
-                  })
-                }
-              />
-            )}
+        <Disclosure
+          title="Device sharing"
+          description={
+            link ? 'Check or change how devices are shared.' : 'Read devices connected to this access point.'
+          }
+          expanded={sharing === id}
+          onPress={() => showSharing(sharing === id ? undefined : id)}
+        >
+          {link && (
             <Row
               disabled={!admin.enabled}
-              title={link === 'ubus' ? 'Show setup command again' : 'Share its devices'}
-              detail={link === 'ubus' ? undefined : 'For access points that run OpenWrt.'}
-              icon={{ ios: 'person.2', android: 'group' }}
-              onPress={() => start('ubus')}
+              title="Check now"
+              detail="Read this access point’s devices again."
+              icon={{ ios: 'arrow.clockwise', android: 'refresh' }}
+              onPress={() =>
+                confirm({
+                  command: { op: 'ap_check', body: { id, via: link } },
+                  title: 'Check ' + node.name + ' now?',
+                  detail: 'Your router asks this access point for its connected devices.',
+                  confirm: 'Check',
+                  success: 'Asked ' + node.name + '. Results appear here shortly.',
+                })
+              }
             />
+          )}
+          {!!addr && !apProblem(data, { op: 'ap_probe', body: { addr } }) && (
             <Row
               disabled={!admin.enabled}
-              title={link === 'lookout' ? 'Show install command again' : 'Install Lookout on it'}
-              detail={link === 'lookout' ? undefined : 'Also shows its wired ports and uplink.'}
-              icon={{ ios: 'arrow.down.circle', android: 'download' }}
-              onPress={() => start('lookout')}
+              title="Check what it runs"
+              detail={probed?.id === id && probed.addr === addr ? probed.text : undefined}
+              icon={{ ios: 'magnifyingglass', android: 'search' }}
+              onPress={() =>
+                confirm({
+                  command: { op: 'ap_probe', body: { addr } },
+                  title: 'Check ' + node.name + '?',
+                  detail:
+                    'Your router opens the settings page at ' +
+                    addr +
+                    ' without signing in. This takes a few seconds.',
+                  confirm: 'Check',
+                  success: 'Checked ' + node.name + '.',
+                  onSuccess: (r) => {
+                    const probe = parseProbe(r)
+                    setProbed({ id, addr, text: probe?.text ?? 'The router couldn’t tell what this runs.' })
+                  },
+                })
+              }
             />
-            {link && (
-              <Row
-                disabled={!admin.enabled}
-                title="Stop sharing devices"
-                danger
-                icon={{ ios: 'xmark.circle', android: 'cancel' }}
-                onPress={() =>
-                  confirm({
-                    command: { op: 'ap_unlink', body: { id } },
-                    title: 'Stop sharing devices from ' + node.name + '?',
-                    confirm: 'Stop sharing',
-                    destructive: true,
-                    detail:
-                      'Your router keeps checking that it’s online, and deletes the sign-in it saved for it.',
-                    success: node.name + ' no longer shares its devices.',
-                    onSuccess: (r) => {
-                      if (setup?.id === id) setSetup(undefined)
-                      const removal = parseCommand(r, 'removal')
-                      if (removal) setCleanup(removal)
-                    },
-                  })
-                }
-              />
-            )}
-          </Disclosure>
-        )}
+          )}
+          <Row
+            disabled={!admin.enabled}
+            title={link === 'ubus' ? 'Show setup command again' : 'Share its devices'}
+            detail={link === 'ubus' ? undefined : 'For access points that run OpenWrt.'}
+            icon={{ ios: 'person.2', android: 'group' }}
+            onPress={() => start('ubus')}
+          />
+          <Row
+            disabled={!admin.enabled}
+            title={link === 'lookout' ? 'Show install command again' : 'Install Lookout on it'}
+            detail={link === 'lookout' ? undefined : 'Also shows its wired ports and uplink.'}
+            icon={{ ios: 'arrow.down.circle', android: 'download' }}
+            onPress={() => start('lookout')}
+          />
+          {link && (
+            <Row
+              disabled={!admin.enabled}
+              title="Stop sharing devices"
+              danger
+              icon={{ ios: 'xmark.circle', android: 'cancel' }}
+              onPress={() =>
+                confirm({
+                  command: { op: 'ap_unlink', body: { id } },
+                  title: 'Stop sharing devices from ' + node.name + '?',
+                  confirm: 'Stop sharing',
+                  destructive: true,
+                  detail:
+                    'Your router keeps checking that it’s online, and deletes the sign-in it saved for it.',
+                  success: node.name + ' no longer shares its devices.',
+                  onSuccess: (r) => {
+                    if (setup?.id === id) setSetup(undefined)
+                    const removal = parseCommand(r, 'removal')
+                    if (removal) setCleanup(removal)
+                  },
+                })
+              }
+            />
+          )}
+        </Disclosure>
+
         <Row
           disabled={!admin.enabled}
           title="Rename"
@@ -479,7 +476,7 @@ export default function AccessPoints() {
         ))}
       </Surface>
       <PeerMenu admin={admin} />
-      {!admin.simulated && !d.router.ap && (
+      {!d.router.ap && (
         <Surface>
           <Dashboard page="access-points" title="Set up device sharing" />
         </Surface>

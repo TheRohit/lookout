@@ -1,3 +1,4 @@
+import { useAdmin } from '@/admin/controls'
 import { Meter } from '@/ui/meter'
 import { dbm, number, signalQuality as quality } from '@/ui/measurements'
 import { useState, useRef, useEffect, type ComponentRef } from 'react'
@@ -11,7 +12,6 @@ import Primary from '@/ui/primary'
 import { Dashboard } from '@/ui/dashboard'
 import { coverage, median } from '@/reports/parse'
 import { measuredRetries, roomAdvice, roomReport, type Room } from '@/network/wifi-diagnostics'
-import { exampleCoverage } from '@/reports/demo'
 import { useReport } from '@/reports/report'
 
 function RoomReadings({ room, names }: { room: Room; names: Map<string, string> }) {
@@ -38,13 +38,13 @@ function RoomReadings({ room, names }: { room: Room; names: Map<string, string> 
 }
 
 export default function Coverage() {
-  const { data, preview, notice, enabled, reload } = useReport('wifi', roomReport, exampleCoverage)
+  const { data, notice, enabled, reload, assertCurrent } = useReport('wifi', roomReport)
+  const deletion = useAdmin({ fresh: enabled, reload, assertCurrent })
   const { source } = useLibrary(),
     { via, snapshot } = useReading()
   const names = new Map(snapshot?.nodes.map((node) => [node.id, node.name]))
   const [name, edit] = useState(''),
-    [progress, setProgress] = useState<number>(),
-    [rooms, update] = useState<Room[]>()
+    [progress, setProgress] = useState<number>()
   const [last, setLast] = useState<number>()
   const p = usePalette(),
     focused = useIsFocused()
@@ -57,12 +57,12 @@ export default function Coverage() {
       pending.current?.abort()
       pending.current = null
     }
-  }, [source, focused])
-  const available = preview || (via === 'local' && !!data?.mac && !!data?.sig)
-  const saved = preview ? (rooms ?? data?.rooms) : data?.rooms
+  }, [source, focused, via])
+  const available = via === 'local' && !!data?.mac && !!data?.sig
+  const saved = data?.rooms
   const room = name.trim()
   async function measure() {
-    if (!room || pending.current || !available || !enabled || !data) return
+    if (deletion.pending || !room || pending.current || !available || !enabled || !data) return
     const controller = (pending.current = new AbortController())
     const { signal } = controller
     try {
@@ -74,9 +74,7 @@ export default function Coverage() {
       for (let i = 0; i < 10; i++) {
         if (signal.aborted) return
         const start = Date.now()
-        current = preview
-          ? { ...data, sig: (data.sig ?? -52) + [1, -2, 1, -1, 0][i % 5] }
-          : coverage(await source.session!.query('wifi', {}, signal))
+        current = coverage(await source.session!.query('wifi', {}, signal))
         if (signal.aborted) return
         if (i === 0) first = current
         if (
@@ -93,24 +91,17 @@ export default function Coverage() {
         setLast(current.sig)
         setProgress(i + 1)
         if (i < 9)
-          await new Promise((resolve) =>
-            setTimeout(resolve, preview ? 220 : Math.max(0, 1000 - (Date.now() - start))),
-          )
+          await new Promise((resolve) => setTimeout(resolve, Math.max(0, 1000 - (Date.now() - start))))
       }
       if (signal.aborted) return
       const reading = { band: current.band, sig: median(sig)!, link: median(links) }
-      if (preview) {
-        const old = saved?.find((r) => r.name === room)
-        const readings = [...(old?.readings ?? []).filter((r) => r.band !== current.band), reading]
-        update([{ name: room, readings }, ...(saved ?? []).filter((r) => r !== old)])
-      } else {
-        const rt = measuredRetries(first, current)
-        await source.session!.command({
-          op: 'wifi_save',
-          body: { room, ...reading, dev: current.mac, node: current.node || undefined, rt },
-        })
-        reload()
-      }
+      assertCurrent()
+      const rt = measuredRetries(first, current)
+      await source.session!.command({
+        op: 'wifi_save',
+        body: { room, ...reading, dev: current.mac, node: current.node || undefined, rt },
+      })
+      reload()
       if (!signal.aborted) {
         edit('')
         setLast(reading.sig)
@@ -125,17 +116,15 @@ export default function Coverage() {
     }
   }
   function remove(room: string) {
-    Alert.alert('Delete ' + room + '?', 'Remove all signal readings for this room.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          if (preview) update(saved?.filter((r) => r.name !== room))
-          else source.session?.command({ op: 'wifi_del', body: { room } }).then(reload).catch(report)
-        },
-      },
-    ])
+    if (pending.current) return
+    deletion.confirm({
+      title: 'Delete ' + room + '?',
+      detail: 'Remove all signal readings for this room.',
+      confirm: 'Delete',
+      destructive: true,
+      success: '',
+      command: { op: 'wifi_del', body: { room } },
+    })
   }
   function roomActions(name: string, anchor?: number) {
     if (!available) return remove(name)
@@ -176,9 +165,7 @@ export default function Coverage() {
             <View style={{ gap: 14 }}>
               <Surface>
                 <View style={[s.inset, { gap: 8 }]}>
-                  <Label muted>
-                    {[data.ssid, data.band + ' GHz', preview ? 'Demo' : null].filter(Boolean).join(' · ')}
-                  </Label>
+                  <Label muted>{[data.ssid, data.band + ' GHz'].filter(Boolean).join(' · ')}</Label>
                   {strength != null && (
                     <>
                       <Label style={[s.number, { fontSize: 30, lineHeight: 38 }]}>
@@ -271,11 +258,9 @@ export default function Coverage() {
           </Section>
         </>
       )}
-      {!preview && (
-        <Surface>
-          <Dashboard page="wifi" title="Open coverage on the web" />
-        </Surface>
-      )}
+      <Surface>
+        <Dashboard page="wifi" title="Open coverage on the web" />
+      </Surface>
     </Page>
   )
 }

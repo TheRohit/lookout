@@ -1,3 +1,4 @@
+import { readingWidth } from '@/ui/adaptive'
 import { number } from './measurements'
 import { usePaneDimensions } from '@/ui/panes'
 import { type ReactNode } from 'react'
@@ -73,7 +74,7 @@ export const s = StyleSheet.create({
     paddingBottom: 104,
     gap: 22,
     width: '100%',
-    maxWidth: 760,
+    maxWidth: readingWidth,
     alignSelf: 'center',
   },
   group: { borderRadius: 12, borderCurve: 'continuous', overflow: 'hidden' },

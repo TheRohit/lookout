@@ -138,8 +138,7 @@ export function DeviceDetail({
 
       <TabbedPage
         label="Device sections"
-        sheet={sheet}
-        embedded={!sheet}
+        presentation={sheet ? 'sheet' : 'split'}
         header={!toolbar && identity}
         tabs={{
           Overview: (
@@ -267,17 +266,12 @@ export function DeviceDetail({
             <>
               <View style={{ gap: 12 }}>
                 <Surface>
-                  {d.canCapture &&
-                    item.online &&
-                    !item.private &&
-                    !item.upstream &&
-                    !admin.paired &&
-                    !admin.simulated && (
-                      <>
-                        <CaptureRow key={item.mac} device={item} enabled={admin.enabled} />
-                        <Line />
-                      </>
-                    )}
+                  {d.canCapture && item.online && !item.private && !item.upstream && !admin.paired && (
+                    <>
+                      <CaptureRow key={item.mac} device={item} enabled={admin.enabled} />
+                      <Line />
+                    </>
+                  )}
                   <Setting
                     title="Privacy mode"
                     detail="Pause history and cloud sync for this device."
@@ -297,7 +291,7 @@ export function DeviceDetail({
                       })
                     }
                   />
-                  {!admin.paired && !admin.simulated && (
+                  {!admin.paired && (
                     <>
                       <Line />
                       <Row
@@ -352,11 +346,9 @@ export function DeviceDetail({
                 <Permission admin={admin} />
               </View>
               <DeviceVPN data={d} item={item} admin={admin} />
-              {!admin.simulated && (
-                <Surface>
-                  <Dashboard page="devices" title="Open device dashboard" />
-                </Surface>
-              )}
+              <Surface>
+                <Dashboard page="devices" title="Open device dashboard" />
+              </Surface>
             </>
           ),
         }}

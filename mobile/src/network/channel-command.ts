@@ -4,7 +4,6 @@ export type ChannelCommand = {
   op: 'chan_set'
   body: { band: '2.4' | '5'; ch?: number; width?: number; restore?: true }
 }
-export const channelWrites = { chan_set: true } as const
 export const channelErrors: Record<string, string> = {
   radar: 'The radar channels aren’t usable yet. Try again 30 minutes after the last radar event.',
   busy: 'The radio is still settling from the last change. Try again in a minute.',
@@ -15,3 +14,6 @@ export const channelErrors: Record<string, string> = {
   band: 'This router has no radio on that band.',
   failed: 'The router didn’t make the change. Your Wi-Fi is as it was.',
 }
+export const channelWrites = {
+  chan_set: { errors: channelErrors },
+} as const

@@ -10,7 +10,7 @@ export async function captureBytes(
   const length = Number(response.headers.get('content-length'))
   if (
     response.status !== 200 ||
-    response.headers.get('content-type')?.split(';')[0] !== captureMime ||
+    response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== captureMime ||
     length > limit ||
     !response.body
   )

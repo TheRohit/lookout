@@ -1462,8 +1462,8 @@ class H(SimpleHTTPRequestHandler):
             if not ok: time.sleep(1); return self.j(401, {'error': 'key'})
             return self.j(200, {'ok': True}, {'Set-Cookie': f'lookout_key={KEY}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'})
         if op in ('mobile_invite', 'mobile_revoke', 'mobile_pair'):
-            if method != 'POST': return self.j(405, {'error': 'POST'})
             if op != 'mobile_pair' and not self.auth(): return self.j(401, {'error': 'key'})
+            if method != 'POST': return self.j(405, {'error': 'POST required'})
             n = int(self.headers.get('Content-Length', 0) or 0)
             try: body = json.loads(self.rfile.read(n) or b'{}')
             except ValueError: return self.j(400, {'error': 'json'})

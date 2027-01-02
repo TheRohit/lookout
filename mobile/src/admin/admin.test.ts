@@ -1,26 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { demoState } from '../model/index.ts'
-import { editDemo, parseAdmin } from './state.ts'
+import { demoState } from '../model/demo.ts'
+import { parseAdmin } from './state.ts'
 import { deviceList } from './filter.ts'
 import { parseDestinations, parseDiagnostics, parseUpdate } from './reports.ts'
 
-test('demo controls update the demo only and search excludes private app data', () => {
-  const original = demoState()
-  const d = original.devices[0],
-    mac = d.mac
-  const renamed = editDemo(original, { op: 'rename', body: { mac, name: 'North' } })
-  const blocked = editDemo(renamed, { op: 'block', body: { mac } })
-  const hidden = editDemo(blocked, { op: 'device_privacy', body: { mac, enabled: true } })
-  assert.equal(deviceList(hidden.devices, 'Blocked', 'Name', 'Nor')[0].name, 'North')
-  assert.equal(deviceList(hidden.devices, 'Online', 'Traffic', d.apps[0]).length, 0)
-  assert.equal(original.devices[0].blocked, false)
-  assert.notEqual(original.devices[0].name, 'North')
-  const allow = editDemo(original, { op: 'adblock_allow', body: { domain: 'test.example', allow: true } })
-  assert.ok(allow.admin.protection?.allow.includes('test.example'))
-  assert.ok(!original.admin.protection?.allow.includes('test.example'))
-  assert.equal(editDemo(allow, { op: 'features', body: { per_device_domains: true } }).admin.domains, true)
+test('blocked devices are searchable by name and private apps are excluded', () => {
+  const device = { ...demoState().devices[0], name: 'North', blocked: true, apps: ['Music'] }
+  const hidden = { ...device, private: true }
+  assert.deepEqual(deviceList([hidden], 'Blocked', 'Name', 'Nor'), [hidden])
+  assert.deepEqual(deviceList([device], 'Online', 'Traffic', 'Music'), [device])
+  assert.deepEqual(deviceList([hidden], 'Online', 'Traffic', 'Music'), [])
 })
+
+test('dashboard responses include domain preferences and protection exceptions', () => {
+  const state = parseAdmin({
+    adblock: { on: true, allow: ['test.example', 42, ''] },
+    features: { per_device_domains: true },
+  })
+  assert.deepEqual(state.protection?.allow, ['test.example'])
+  assert.equal(state.domains, true)
+})
+
 test('access points and missing probes do not expose router-only actions', () => {
   const data = {
     adblock: { on: true, managed: true },
@@ -57,25 +58,6 @@ test('reports parse only display fields and discard destination secrets and raw 
   assert.ok(!JSON.stringify(parsed).includes('private'))
   assert.deepEqual(parseDiagnostics({ checks: {} }), [])
   assert.throws(() => parseDestinations({}))
-})
-
-test('demo VPN assignments and removals update the device and count together', () => {
-  const original = demoState()
-  const tunnel = original.vpn[0]
-  const device = original.devices.find((d) => !d.tunnelId)!
-  const { mac } = device
-  const assign = { op: 'vpn_device', body: { mac, via: tunnel.id } } as const
-  const blocked = { ...original, vpn: [{ ...tunnel, state: 'needs_firewall' }] }
-  assert.equal(editDemo(blocked, assign), blocked)
-  const restricted = { ...original, admin: { ...original.admin, vpn: false } }
-  assert.equal(editDemo(restricted, assign), restricted)
-  const edited = editDemo(original, assign)
-  assert.equal(edited.vpn[0].count, tunnel.count! + 1)
-  assert.equal(edited.devices.find((d) => d.mac === mac)?.vpn, tunnel.name)
-  assert.equal(device.tunnelId, null)
-  const removed = editDemo(edited, { op: 'vpn_device', body: { mac } })
-  assert.equal(removed.vpn[0].count, tunnel.count)
-  assert.equal(removed.devices.find((d) => d.mac === mac)?.tunnelId, null)
 })
 
 const update = {
@@ -242,10 +224,8 @@ test('router preferences respect capability, AP role and read-only DNS providers
   assert.equal(a.performance, false)
   assert.equal(parseAdmin({ ...raw, setup: { topology: 'ap' } }).dns, null)
   assert.equal(parseAdmin({ dns: { upstream: { provider: 'unknown', editable: true } } }).dns, null)
-  const d = demoState()
-  assert.equal(
-    editDemo(d, { op: 'dns_provider', body: { provider: 'cloudflare' } }).admin.dns?.provider,
-    'cloudflare',
-  )
-  assert.equal(d.admin.dns?.provider, 'isp')
+  assert.deepEqual(parseAdmin({ dns: { upstream: { provider: 'isp', editable: true } } }).dns, {
+    provider: 'isp',
+    editable: true,
+  })
 })

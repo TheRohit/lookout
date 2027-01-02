@@ -1,3 +1,4 @@
+import { connectionFormWidth } from '@/ui/adaptive'
 import { finishConnection } from '@/ui/navigation'
 import { RouteMark } from '@/onboarding/services'
 import { useEffect, useRef, useState } from 'react'
@@ -198,7 +199,7 @@ function Confirm({ invitation, again }: { invitation: Invitation; again: () => v
   const p = usePalette()
   const [addNew, setAddNew] = useState(false)
   const { attach } = useLocalSearchParams<{ attach?: string }>()
-  const target = library.items.find((n) => n.paired && n.id === attach)
+  const target = library.items.find((n) => n.credential.access === 'readonly' && n.id === attach)
   const existing = addNew ? undefined : (target ?? pairedNetwork(library, invitation))
   const [name, setName] = useState(existing?.name ?? '')
   const [busy, setBusy] = useState(false)
@@ -242,12 +243,10 @@ function Confirm({ invitation, again }: { invitation: Invitation; again: () => v
         if (signal.aborted) return
         redeemed.current = key
       }
-      const item = prepare({ ...existing, name, [via]: origin, key: redeemed.current }, existing?.id)
-      const keys = { ...existing?.pairedKeys }
-      if (existing?.[via]) delete keys[existing[via]]
-      keys[origin] = redeemed.current
-      item.pairedKeys = keys
-      await commit(withPairing(library, item))
+      const item = existing
+        ? { ...existing, name: name.trim() || 'Home' }
+        : prepare({ name, [via]: origin, key: redeemed.current })
+      await commit({ put: withPairing(item, invitation, redeemed.current) })
       if (signal.aborted) return
       finishConnection(library.selected, item.id)
     } catch (error) {
@@ -356,7 +355,7 @@ export default function PairPhone() {
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       style={{ backgroundColor: p.bg }}
-      contentContainerStyle={[s.content, { paddingBottom: 36, maxWidth: 500 }]}
+      contentContainerStyle={[s.content, { paddingBottom: 36, maxWidth: connectionFormWidth }]}
     >
       {invitation ? (
         <Confirm invitation={invitation} again={() => setInvitation(undefined)} />

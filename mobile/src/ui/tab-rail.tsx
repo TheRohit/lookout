@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router, usePathname } from 'expo-router'
 import { AppIcon, Label, usePalette } from './core'
 
-const destinations = [
+export const destinations = [
   ['/', 'Home', require('../icons/tabs/dash.png')],
   ['/devices', 'Devices', require('../icons/tabs/clients.png')],
   ['/wifi', 'Wi-Fi', require('../icons/tabs/radios.png')],

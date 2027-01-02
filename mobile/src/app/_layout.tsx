@@ -1,3 +1,5 @@
+import { isReadOnly } from '@/transport'
+import { PaneLayout } from '@/ui/panes'
 import { sheetStops } from '@/ui/adaptive'
 import { useMemo } from 'react'
 import { AppearanceProvider } from '@/ui/appearance'
@@ -46,6 +48,9 @@ function Screens() {
   const compact = height > 700 && fontScale < 1.2
   return (
     <Stack
+      screenLayout={({ children, route }) =>
+        route.name === '(tabs)' ? children : <PaneLayout>{children}</PaneLayout>
+      }
       screenOptions={{
         statusBarStyle: useColorScheme() === 'dark' ? 'light' : 'dark',
         headerBackButtonDisplayMode: 'minimal',
@@ -66,7 +71,7 @@ function Screens() {
         <Stack.Screen name="access-points" options={{ title: 'Access points' }} />
         <Stack.Screen name="settings" options={{ title: 'Router settings' }} />
         <Stack.Screen name="history-storage" options={{ title: 'History and storage' }} />
-        <Stack.Protected guard={!current?.paired && !current?.pairedKeys}>
+        <Stack.Protected guard={!isReadOnly(current)}>
           <Stack.Screen
             name="update"
             options={{

@@ -13,21 +13,23 @@ const fails = (code: PairingError['code']) => (error: unknown) =>
 test('pair again updates only the identified paired profile and preserves alternate routes', () => {
   const old = {
     id: 'one',
-    key: 'old',
-    paired: true,
+    credential: { access: 'readonly' as const, tokens: { [local.origin]: 'old', [remote.origin]: 'other' } },
     name: 'Office',
     local: local.origin,
     cloudflare: remote.origin,
   }
-  const manual = { ...old, id: 'two', paired: false }
+  const manual = { ...old, id: 'two', credential: { access: 'admin' as const, key: 'admin' } }
   const library = { items: [manual, old], selected: manual.id }
   const previous = pairedNetwork(library, local)
   assert.ok(previous)
-  const next = withPairing(library, { ...previous, key })
-  assert.deepEqual(next, { items: [manual, { ...old, key }], selected: old.id })
-  assert.equal(old.key, 'old')
+  const next = withPairing(previous, local, key)
+  assert.deepEqual(next, {
+    ...old,
+    credential: { access: 'readonly', tokens: { [local.origin]: key, [remote.origin]: 'other' } },
+  })
+  assert.equal(old.credential.tokens[local.origin], 'old')
   assert.equal(pairedNetwork({ items: [manual] }, local), undefined)
-  const other = withPairing(library, { ...old, id: 'another' })
+  const other = { items: [...library.items, { ...next, id: 'another' }], selected: 'another' }
   assert.equal(other.items.length, 3)
   assert.equal(pairedNetwork(other, local)?.id, 'another')
   assert.equal(pairedNetwork({ items: other.items }, local), undefined)
@@ -72,7 +74,7 @@ test('only send the invitation to the approved host, never forward credentials',
         posted++
         assert.equal(url, invitation.origin + '/api/x?op=mobile_pair')
         assert.equal(init.method, 'POST')
-        assert.deepEqual(JSON.parse(init.body), { code })
+        assert.deepEqual(JSON.parse(init.body!), { code })
         assert.equal(init.headers['Content-Type'], 'application/json')
         assert.equal(init.headers.Cookie, undefined)
         assert.equal(init.headers.Authorization, invitation === remote ? 'Bearer oauth:temporary' : undefined)

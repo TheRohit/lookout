@@ -1,7 +1,8 @@
 /// <reference types="node" />
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { demoState, parseState } from '../model/index.ts'
+import { demoState } from '../model/demo.ts'
+import { parseState } from '../model/index.ts'
 import { branches, groupRadios } from './graph.ts'
 import { services, destinations, resourceHistory, serviceMeterRatio } from './reports.ts'
 

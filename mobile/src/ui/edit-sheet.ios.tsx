@@ -1,3 +1,4 @@
+import { PaneWidth, usePaneMeasurement } from './panes'
 import { useRef, useState } from 'react'
 import { Keyboard, Platform, ScrollView } from 'react-native'
 import { BottomSheet, Button, Host, HStack, RNHostView, Text, VStack } from '@expo/ui/swift-ui'
@@ -22,6 +23,7 @@ const button = [labelStyle('iconOnly'), buttonBorderShape('circle'), controlSize
 
 export function EditSheet({ title, cancel, confirm, disabled: invalid, children }: EditSheetProps) {
   const p = usePalette()
+  const { width, onLayout } = usePaneMeasurement()
   const [open, setOpen] = useState(true)
   // A medium/large pair expands to full height when the keyboard appears.
   // Use the scroll content's natural height plus the fixed header instead.
@@ -73,6 +75,7 @@ export function EditSheet({ title, cancel, confirm, disabled: invalid, children 
           </HStack>
           <RNHostView>
             <ScrollView
+              onLayout={onLayout}
               onContentSizeChange={(_, height) => {
                 if (height > 0) setBodyHeight(Math.ceil(height))
               }}
@@ -80,7 +83,7 @@ export function EditSheet({ title, cancel, confirm, disabled: invalid, children 
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 16 }}
             >
-              {children(submit)}
+              <PaneWidth.Provider value={width}>{children(submit)}</PaneWidth.Provider>
             </ScrollView>
           </RNHostView>
         </VStack>

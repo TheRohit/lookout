@@ -49,38 +49,6 @@ export function parseDestinations(raw: unknown) {
     }
   })
 }
-export function demoChecks() {
-  return parseDiagnostics({
-    checks: [
-      { label: 'Internet', status: 'ok', summary: 'The router is online.' },
-      { label: 'Local network', status: 'ok', summary: 'All eight connected devices have an address.' },
-      { label: 'Wi-Fi', status: 'ok', summary: 'Three radios are serving Home.' },
-      { label: 'DNS', status: 'ok', summary: 'The router is recording DNS requests.' },
-      {
-        label: 'Hardware offload',
-        status: 'degraded',
-        summary: 'Some per-app traffic totals are estimates.',
-        affects: ['Live connections', 'Insights'],
-        fix: { text: 'Check the software and hardware offload settings if you need exact counts.' },
-      },
-    ],
-  })
-}
-export function demoSync() {
-  return parseDestinations({
-    sinks: [
-      {
-        id: 'home',
-        label: 'Home archive',
-        level: 'totals',
-        enabled: true,
-        interval: 900,
-        status: { queued_rows: 0, dropped: 0, last_ok: Math.floor(Date.now() / 1000) - 120 },
-      },
-    ],
-    levels: { totals: 'Totals only' },
-  })
-}
 
 function version(value: unknown) {
   const v = text(value)
@@ -219,12 +187,4 @@ export function parseUpdate(raw: unknown) {
     notes: latest ? releaseNotes(data.notes, latest) : [],
     job,
   }
-}
-export function demoUpdate() {
-  return parseUpdate({
-    current: '2.0.0',
-    status: 'ok',
-    newer: false,
-    checked: Math.floor(Date.now() / 1000) - 3600,
-  })
 }

@@ -48,7 +48,7 @@ test('capture and download require an administrator on the confirmed route', asy
           }
           assert.equal(params.get('mac'), mac)
           assert.equal(init.redirect, 'manual')
-          return packet(bytes)
+          return packet(bytes, captureMime.toUpperCase() + '; charset=binary')
         },
       },
     )

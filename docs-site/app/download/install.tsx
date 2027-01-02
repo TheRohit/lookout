@@ -5,7 +5,7 @@ import { Download } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
-import { repo, type Release } from '@/lib/mobile-release';
+import { repo, type Downloads, type Release } from '@/lib/mobile-release';
 import { OpenElsewhere } from './open-elsewhere';
 import { PlatformIcon, visitorPlatform, type Platform } from './platform';
 import styles from './mobile.module.css';
@@ -88,7 +88,7 @@ function Available({
   visitor: Platform | 'desktop' | null;
 }) {
   const ios = platform === 'ios';
-  const base = release.local ? '/mobile/builds' : `${repo}/releases/download/${release.tag}`;
+  const base = release.local ? '/mobile/builds' : `${repo}/releases/download/mobile-v${release.version}`;
   const file = ios ? 'IPA' : 'APK';
   // Visitor is only set after mount. Never share a locally staged release.
   const address =
@@ -111,7 +111,7 @@ function Available({
           {!ios && visitor !== 'android' && address && <OpenElsewhere target="phone" address={address} />}
         </div>
         <p className={styles.version}>
-          {release.local ? 'Local build' : 'Version'} {release.tag.slice('mobile-v'.length)} ·{' '}
+          {release.local ? 'Local build' : 'Version'} {release.version} ·{' '}
           <a href={base + '/SHA256SUMS'}>Checksums</a>
         </p>
       </div>
@@ -127,22 +127,21 @@ function Unavailable({ platform, offline }: { platform: Platform; offline: boole
       <h3>{offline ? 'Couldn’t check for downloads' : `There’s no ${name} download yet`}</h3>
       <p>
         {offline
-          ? 'See if a build is listed on the releases page, or try again in a few minutes.'
+          ? 'Try again in a few minutes.'
           : 'You can open your router’s dashboard in your phone’s browser in the meantime.'}
       </p>
       <div className={styles.actions}>
-        <a className={primary} href={repo + '/releases?q=mobile-v'}>
-          Check mobile releases
+        <a className={primary} href="https://try-lookout.rohitm.dev/">
+          Try the demo
         </a>
       </div>
     </div>
   );
 }
 
-export function Install({ release }: { release: Release | null | 'offline' }) {
-  const offline = release === 'offline';
-  const current = release && release !== 'offline' ? release : null;
-  const [platform, choose] = useState<Platform>(current?.ipa && !current.apk ? 'ios' : 'android');
+export function Install({ release }: { release: Downloads }) {
+  const iosOnly = release.ios && release.ios !== 'offline' && (!release.android || release.android === 'offline');
+  const [platform, choose] = useState<Platform>(iosOnly ? 'ios' : 'android');
   const [visitor, setVisitor] = useState<Platform | 'desktop' | null>(null);
   useEffect(() => {
     const device = visitorPlatform();
@@ -162,10 +161,10 @@ export function Install({ release }: { release: Release | null | 'offline' }) {
       </TabsList>
       {(['ios', 'android'] as const).map((name) => (
         <TabsContent key={name} value={name} className={styles.panel}>
-          {current?.[name === 'ios' ? 'ipa' : 'apk'] ? (
-            <Available platform={name} release={current} visitor={visitor} />
+          {release[name] && release[name] !== 'offline' ? (
+            <Available platform={name} release={release[name]} visitor={visitor} />
           ) : (
-            <Unavailable platform={name} offline={offline} />
+            <Unavailable platform={name} offline={release[name] === 'offline'} />
           )}
         </TabsContent>
       ))}

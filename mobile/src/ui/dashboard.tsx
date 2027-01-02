@@ -1,6 +1,5 @@
 import { openBrowserAsync } from 'expo-web-browser'
 import { report, useLibrary, useReading } from '@/connection/provider'
-import { demo } from '@/connection/profiles'
 import { Destination } from './destination'
 
 type Page =
@@ -23,7 +22,7 @@ type Page =
 export function Dashboard({ page, title }: { page: Page; title: string }) {
   const { current } = useLibrary()
   const { via } = useReading()
-  if (!current || current === demo) return null
+  if (!current) return null
   const address = via && current[via]
   if (!address) return null
   // Let the router authenticate the browser directly. Never put its key in a link.

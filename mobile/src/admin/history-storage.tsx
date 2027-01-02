@@ -6,7 +6,7 @@ const period = (n: number) => (n === 1 ? '1 day' : n === 365 ? '12 months' : n +
 
 export function HistoryStorage({ data, admin }: { data: Snapshot; admin: ReturnType<typeof useAdmin> }) {
   const storage = data.admin.storage
-  const canErase = !admin.paired && !admin.simulated && !storage?.fallback
+  const canErase = !admin.paired && !storage?.fallback
   if (!storage && !data.savedDays.length && !canErase) return null
   return (
     <Section title="Local history">
@@ -26,7 +26,7 @@ export function HistoryStorage({ data, admin }: { data: Snapshot; admin: ReturnT
           {!!storage.days && <Fact label="Retention" value={period(storage.days)} />}
         </>
       )}
-      {!storage?.fallback && !admin.simulated && (
+      {!storage?.fallback && (
         <Fact
           label="Available"
           value={data.savedDays.length ? period(data.savedDays.length) : 'No history yet'}

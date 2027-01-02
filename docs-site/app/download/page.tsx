@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Metadata } from 'next';
 import '@fontsource-variable/geist';
 import { MobileDownload } from './mobile-download';
-import { getMobileRelease } from '@/lib/mobile-release';
+import { getMobileRelease, mobileVersion, type Downloads } from '@/lib/mobile-release';
 
 export const metadata: Metadata = {
   title: 'Download Lookout for Android and iOS',
@@ -11,14 +11,13 @@ export const metadata: Metadata = {
     'Watch traffic, check Wi-Fi and see connected devices from your phone. Find the Android and iPhone installation steps and pair with your router.',
 };
 
-export const revalidate = 900;
-
 // Local staging for checking device builds before a public release.
 // The directory is ignored by Git. Only offer files whose checksums match.
-async function localBuild() {
+async function localBuild(): Promise<Downloads | null> {
+  if (process.env.NODE_ENV !== 'development') return null;
   const dir = 'public/mobile/builds/';
   const version = await readFile(dir + 'VERSION', 'utf8').catch(() => '');
-  if (!/^\d+\.\d+\.\d+$/.test(version.trim())) return null;
+  if (!mobileVersion.test(version.trim())) return null;
   const sums = (await readFile(dir + 'SHA256SUMS', 'utf8').catch(() => '')).split(/\r?\n/);
   async function valid(name: string) {
     const bytes = await readFile(dir + name).catch(() => null);
@@ -27,7 +26,8 @@ async function localBuild() {
   }
   const apk = await valid('Lookout.apk');
   const ipa = await valid('Lookout.ipa');
-  return apk || ipa ? { tag: 'mobile-v' + version.trim(), apk, ipa, local: true } : null;
+  const release = { version: version.trim(), local: true };
+  return apk || ipa ? { android: apk ? release : null, ios: ipa ? release : null } : null;
 }
 
 export default async function DownloadPage() {

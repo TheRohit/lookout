@@ -1,3 +1,4 @@
+import { parseState, type Snapshot } from './index.ts'
 import { periods } from './volume.ts'
 
 // Synthetic network. Build the wire format so the demo also exercises the production parser.
@@ -27,7 +28,7 @@ const shares = [
 ] as const
 export function demoUsage(total: number, fraction = 1) {
   let cumulative = 0
-  const allocate = (n: number, weight: number) => Math.floor(n * weight / 1000)
+  const allocate = (n: number, weight: number) => Math.floor((n * weight) / 1000)
   return shares.map(([weight, appWeight, queries], i) => {
     const start = cumulative
     cumulative += weight
@@ -35,9 +36,13 @@ export function demoUsage(total: number, fraction = 1) {
     const b = part(total)
     const app = clients[i][4]
     return {
-      mac: '02:00:5e:00:00:1' + i, name: app, b,
-      q: part(Math.round(18704 * fraction)), blk: part(Math.round(762 * fraction)),
-      lookups: Math.round(queries * fraction), bytes: Math.min(b, allocate(total, appWeight)),
+      mac: '02:00:5e:00:00:1' + i,
+      name: app,
+      b,
+      q: part(Math.round(18704 * fraction)),
+      blk: part(Math.round(762 * fraction)),
+      lookups: Math.round(queries * fraction),
+      bytes: Math.min(b, allocate(total, appWeight)),
     }
   })
 }
@@ -306,13 +311,23 @@ export function demoDocument(ts: number) {
       upstream: { provider: 'isp', editable: true },
       logging: true,
       today: { queries: dailyCount(18704), blocked: dailyCount(762) },
-      apps: usage.slice().sort((a, b) => b.lookups - a.lookups).map((u) => [u.name, u.lookups]),
+      apps: usage
+        .slice()
+        .sort((a, b) => b.lookups - a.lookups)
+        .map((u) => [u.name, u.lookups]),
     },
-    app_bytes: usage.slice().sort((a, b) => b.bytes - a.bytes).map((u) => [u.name, u.bytes]),
+    app_bytes: usage
+      .slice()
+      .sort((a, b) => b.bytes - a.bytes)
+      .map((u) => [u.name, u.bytes]),
     events: [
       [ts - 1234, '02:00:5e:00:00:20', 'leave', 'Disconnected from Wi-Fi.'],
       [ts - 645, devices[3].mac, 'roam', 'Moved from Living room to Studio.'],
       [ts - 123, devices[2].mac, 'join', 'Connected to Home on 5 GHz.'],
     ],
   }
+}
+
+export function demoState(nowSeconds = Math.floor(Date.now() / 1000)): Snapshot {
+  return parseState(demoDocument(nowSeconds))
 }

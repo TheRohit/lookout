@@ -1,6 +1,5 @@
 import { parseVpnDetails, type VpnDetails } from '../admin/vpn-command.ts'
 import { parseAdmin, type AdminState } from '../admin/state.ts'
-import { demoDocument } from './demo.ts'
 import { classify, deviceTypes } from './web-identity.js'
 import { parsePeers } from '../network/peers.ts'
 import { dnsSummary, forwardRules, retryHistogram, usingNow } from './device-usage.ts'
@@ -627,8 +626,4 @@ export function parseState(input: unknown): Snapshot {
     blocked: logging && enabled('dns_blocked') ? positive(today.blocked) : null,
     alerts: alertsOf(raw.health),
   }
-}
-
-export function demoState(nowSeconds = Math.floor(Date.now() / 1000)): Snapshot {
-  return parseState(demoDocument(nowSeconds))
 }

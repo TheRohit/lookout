@@ -11,14 +11,14 @@ type Ticket = ReturnType<typeof invitationGraphic> & { expires: number }
 
 export function InviteRow({ disabled }: { disabled: boolean }) {
   const { source, current } = useLibrary()
-  const { via, error, stale, snapshot } = useReading()
+  const { via, scope } = useReading()
   const focused = useIsFocused()
   const [ticket, setTicket] = useState<Ticket>()
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState('')
   const serial = useRef(0)
   const origin = via && current?.[via]
-  const ready = !!(focused && !error && !stale && snapshot && origin)
+  const ready = !!(focused && scope && origin)
   function hide() {
     serial.current++
     setTicket(undefined)
@@ -36,7 +36,7 @@ export function InviteRow({ disabled }: { disabled: boolean }) {
       change.remove()
       blur.remove()
     }
-  }, [source, via, origin, ready])
+  }, [source, scope, origin, ready])
   useEffect(() => {
     if (!ticket) return
     const timer = setTimeout(

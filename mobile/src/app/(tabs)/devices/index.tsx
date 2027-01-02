@@ -1,3 +1,4 @@
+import { readingWidth, deviceBrowserWidth } from '@/ui/adaptive'
 import { useSplit } from '@/ui/panes'
 import { DeviceDetail, useDeviceEditor } from '@/ui/device-detail'
 import { distribution } from '@/admin/distribution'
@@ -103,7 +104,7 @@ function DeviceList({
         onChangeText={(e) => setInput(e.nativeEvent.text)}
         onCancelButtonPress={() => setInput('')}
       />
-      <View style={{ flex: 1, flexDirection: 'row', width: '100%', maxWidth: 1280, alignSelf: 'center' }}>
+      <View style={{ flex: 1, flexDirection: 'row', width: '100%', maxWidth: deviceBrowserWidth, alignSelf: 'center' }}>
         <FlatList
           key={focusId}
           data={devices}
@@ -115,7 +116,7 @@ function DeviceList({
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingBottom: 140,
-            maxWidth: 760,
+            maxWidth: readingWidth,
             width: '100%',
             alignSelf: 'center',
           }}

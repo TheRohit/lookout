@@ -1,12 +1,10 @@
-import { useCallback, useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { AppState, View } from 'react-native'
 import { AppTile } from '@/icons'
-import { Permission, Row } from '@/admin/controls'
+import { Permission, Row, useAdmin } from '@/admin/controls'
 import Setting from '@/admin/switch'
-import { useSyncActions } from '@/admin/sync-actions'
 import { SyncEditor } from '@/admin/sync-editor'
 import {
-  demoSyncView,
   kindOf,
   levelOf,
   parseSync,
@@ -21,7 +19,6 @@ import {
   withConsent,
   type Destination,
   type SyncCommand,
-  type SyncView,
 } from '@/admin/sync-command'
 import { useIsFocused } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
@@ -36,18 +33,13 @@ type Save = Extract<SyncCommand, { op: 'sync_apply' }>
 type Result = { title: string; text: string; code?: string; bad?: boolean }
 
 export default function Sync() {
-  const { data, notice, preview, reload } = useReport('sync', parseSync, demoSyncView)
-  const { snapshot } = useReading()
+  const { data: view, notice, enabled, reload, assertCurrent } = useReport('sync', parseSync)
+  const { snapshot, via } = useReading()
   const p = usePalette()
-  const [example, setExample] = useState<SyncView>()
-  const view = preview ? (example ?? data) : data
-  const editDemo = useCallback(
-    (edit: (v: SyncView) => SyncView) => setExample((v) => edit(v ?? demoSyncView())),
-    [],
-  )
-  const actions = useSyncActions(reload, editDemo)
+  const actions = useAdmin({ reload, fresh: enabled, assertCurrent })
   const [open, setOpen] = useState<string>()
-  const [edit, setEdit] = useState<{ saved?: Destination }>()
+  const [editor, setEdit] = useState<{ view: typeof view; saved?: Destination }>()
+  const edit = editor?.view === view ? editor : undefined
   const [result, setResult] = useState<Result>()
   const { source } = useLibrary()
   const focused = useIsFocused()
@@ -65,7 +57,7 @@ export default function Sync() {
       subscription.remove()
       blur.remove()
     }
-  }, [source, focused])
+  }, [source, focused, via])
   const ap = !!snapshot?.router.ap
   const list = view?.destinations ?? []
   const on = list.filter((d) => d.enabled).length
@@ -95,7 +87,7 @@ export default function Sync() {
       }
     }
     setResult(undefined)
-    actions.run({
+    actions.confirm({
       command,
       title,
       detail,
@@ -134,7 +126,7 @@ export default function Sync() {
                 d.label + ' resumed.',
               )
             setResult(undefined)
-            actions.run({
+            actions.confirm({
               command: pauseCommand(d),
               title: 'Pause ' + d.label + '?',
               detail:
@@ -155,16 +147,11 @@ export default function Sync() {
           disabled={!actions.enabled}
           onPress={() => {
             setResult(undefined)
-            actions.run({
+            actions.confirm({
               command: testCommand(d),
               success: '',
               onResult: (raw) => {
-                const outcome = actions.simulated
-                  ? {
-                      ok: true,
-                      text: 'The demo doesn’t contact a real destination.',
-                    }
-                  : testOutcome(d.type, raw)
+                const outcome = testOutcome(d.type, raw)
                 setResult({
                   title: outcome.scrape
                     ? 'Scrape config'
@@ -184,7 +171,7 @@ export default function Sync() {
           title="Edit settings"
           icon={{ ios: 'pencil', android: 'edit' }}
           disabled={!actions.enabled}
-          onPress={() => setEdit({ saved: d })}
+          onPress={() => setEdit({ view, saved: d })}
         />
         <Line />
         <Row
@@ -195,7 +182,7 @@ export default function Sync() {
           disabled={!actions.enabled || d.legacy}
           onPress={() => {
             setResult(undefined)
-            actions.run({
+            actions.confirm({
               command: removeCommand(d),
               title: 'Remove ' + d.label + '?',
               detail:
@@ -334,7 +321,7 @@ export default function Sync() {
             detail="A database, a webhook or Prometheus."
             icon={{ ios: 'plus.circle.fill', android: 'add_circle' }}
             disabled={!actions.enabled}
-            onPress={() => setEdit({})}
+            onPress={() => setEdit({ view })}
           />
         </Surface>
       )}
@@ -377,11 +364,9 @@ export default function Sync() {
           are dropped first.
         </Label>
       )}
-      {!preview && (
-        <Surface>
-          <Dashboard page="sync" title="Preview the data on the dashboard" />
-        </Surface>
-      )}
+      <Surface>
+        <Dashboard page="sync" title="Preview the data on the dashboard" />
+      </Surface>
     </Page>
   )
 }

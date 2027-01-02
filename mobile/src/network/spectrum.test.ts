@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { demoState } from '../model/index.ts'
+import { demoState } from '../model/demo.ts'
 import { weakClients } from './signal.ts'
 import { channelAxis, footprint } from './spectrum.ts'
 

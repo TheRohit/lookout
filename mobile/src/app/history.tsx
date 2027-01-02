@@ -1,15 +1,13 @@
 import { TabbedPage } from '@/ui/tabbed-page'
-import { Columns, PaneLayout, useSplit } from '@/ui/panes'
+import { Columns, useSplit } from '@/ui/panes'
 import { useMemo, useState, type ReactNode } from 'react'
 import { FlatList, Pressable, View } from 'react-native'
-import { demo } from '@/connection/profiles'
 import { useLibrary, useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
 import { Empty, Label, Surface, s, usePalette, number, Fact, Line, elapsed, bytes, Heading } from '@/ui/core'
 import { Volume } from '@/ui/summary'
 import { useHistory } from '@/reports/use-history'
 import { days } from '@/reports/parse'
-import { exampleDays } from '@/reports/demo'
 import { HistoryStatus } from '@/reports/history-status'
 import { Choices } from '@/network/choices'
 import { Dashboard } from '@/ui/dashboard'
@@ -222,12 +220,7 @@ export default function History() {
   }, [])
   const length = parseInt(span, 10)
   const { current } = useLibrary()
-  const preview = current === demo ? snapshot : undefined
-  const example = useMemo(
-    () => preview && exampleDays(preview.todayDownBytes, preview.todayUpBytes, preview.ts),
-    [preview],
-  )
-  const report = useHistory(length, false, example)
+  const report = useHistory(length, false)
   const { data, from, end, canExport } = report
   const p = usePalette()
   // Normalize only the selected day's 24-hour device arrays.
@@ -266,295 +259,292 @@ export default function History() {
   )
   if (!snapshot) return <Page />
   return (
-    <PaneLayout>
-      <HistoryPages
-        filters={
-          data && !!rows.length ? (
-            <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-              <Label>Period</Label>
+    <HistoryPages
+      filters={
+        data && !!rows.length ? (
+          <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+            <Label>Period</Label>
+            <Choices
+              preferMenu
+              label="Report period"
+              labels={spans}
+              value={span}
+              change={(value) => {
+                choose(value)
+                select(undefined)
+                show(3)
+              }}
+            />
+          </View>
+        ) : null
+      }
+      monthPicker={
+        month &&
+        months.length > 1 && (
+          <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+            <Label>Month</Label>
+            <Choices
+              label="Month"
+              labels={months.map((group) => group.label)}
+              value={month.label}
+              preferMenu
+              change={(label) => select(months.find((group) => group.label === label)?.entries[0].date)}
+            />
+          </View>
+        )
+      }
+      status={
+        <>
+          <HistoryStatus report={report} />
+          {data && !day ? (
+            <Surface>
+              <Empty>Daily records will appear after your router starts recording usage.</Empty>
+            </Surface>
+          ) : null}
+        </>
+      }
+      datePicker={
+        day && (
+          <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+            <Label>Day</Label>
+            {selectedDays.length > 1 ? (
               <Choices
                 preferMenu
-                label="Report period"
-                labels={spans}
-                value={span}
+                label="Device report day"
+                labels={dates}
+                value={short(day.date)}
                 change={(value) => {
-                  choose(value)
-                  select(undefined)
-                  show(3)
+                  select(selectedDays[dates.indexOf(value)]?.date)
+                  showOnline(false)
                 }}
               />
+            ) : (
+              <Label muted>{short(day.date)}</Label>
+            )}
+          </View>
+        )
+      }
+      extremes={day && <Extremes rows={rows} />}
+      summary={
+        day && (
+          <Surface>
+            <View style={[s.inset, { gap: 12 }]}>
+              <Label style={{ fontWeight: '600' }}>
+                {new Date(day.date + 'T12:00:00').toLocaleDateString(undefined, {
+                  weekday: 'long',
+                  month: 'long',
+                  day: 'numeric',
+                  year: 'numeric',
+                })}
+              </Label>
+              <Volume down={day.rx} up={day.tx} />
             </View>
-          ) : null
-        }
-        monthPicker={
-          month &&
-          months.length > 1 && (
-            <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-              <Label>Month</Label>
-              <Choices
-                label="Month"
-                labels={months.map((group) => group.label)}
-                value={month.label}
-                preferMenu
-                change={(label) => select(months.find((group) => group.label === label)?.entries[0].date)}
-              />
-            </View>
-          )
-        }
-        status={
+            <DayPicker
+              key={span + month?.label}
+              rows={month?.entries ?? reversed}
+              day={day}
+              select={select}
+            />
+            {day.ms != null && (
+              <>
+                <Line />
+                <Fact label="Daily latency" value={number(day.ms) + ' ms'} />
+              </>
+            )}
+          </Surface>
+        )
+      }
+      period={
+        day && (
           <>
-            <HistoryStatus report={report} />
-            {data && !day ? (
-              <Surface>
-                <Empty>Daily records will appear after your router starts recording usage.</Empty>
-              </Surface>
-            ) : null}
-          </>
-        }
-        datePicker={
-          day && (
-            <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-              <Label>Day</Label>
-              {selectedDays.length > 1 ? (
-                <Choices
-                  preferMenu
-                  label="Device report day"
-                  labels={dates}
-                  value={short(day.date)}
-                  change={(value) => {
-                    select(selectedDays[dates.indexOf(value)]?.date)
-                    showOnline(false)
-                  }}
-                />
-              ) : (
-                <Label muted>{short(day.date)}</Label>
-              )}
-            </View>
-          )
-        }
-        extremes={day && <Extremes rows={rows} />}
-        summary={
-          day && (
-            <Surface>
-              <View style={[s.inset, { gap: 12 }]}>
-                <Label style={{ fontWeight: '600' }}>
-                  {new Date(day.date + 'T12:00:00').toLocaleDateString(undefined, {
-                    weekday: 'long',
-                    month: 'long',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
-                </Label>
-                <Volume down={day.rx} up={day.tx} />
+            <View style={{ gap: 8 }}>
+              <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+                <Heading title="Reliability" />
+                {canExport && from && end && (
+                  <View style={s.row}>
+                    <ShareReport
+                      key={from + end}
+                      name={'insights-' + from + '-' + end}
+                      format="json"
+                      label="Share raw daily totals, connection checks and outages as JSON"
+                      content={() => periodJson(data, from, end, Math.floor(Date.now() / 1000))}
+                    />
+                    <ShareCsv
+                      name="daily"
+                      label="Share daily totals and reliability as CSV"
+                      content={() => dailyCsv(rows, data)}
+                    />
+                  </View>
+                )}
               </View>
-              <DayPicker
-                key={span + month?.label}
-                rows={month?.entries ?? reversed}
-                day={day}
-                select={select}
-              />
-              {day.ms != null && (
-                <>
-                  <Line />
-                  <Fact label="Daily latency" value={number(day.ms) + ' ms'} />
-                </>
-              )}
-            </Surface>
-          )
-        }
-        period={
-          day && (
-            <>
-              <View style={{ gap: 8 }}>
-                <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-                  <Heading title="Reliability" />
-                  {canExport && from && end && (
-                    <View style={s.row}>
-                      <ShareReport
-                        key={from + end}
-                        name={'insights-' + from + '-' + end}
-                        format="json"
-                        label="Share raw daily totals, connection checks and outages as JSON"
-                        content={() => periodJson(data, from, end, Math.floor(Date.now() / 1000))}
-                      />
-                      <ShareCsv
-                        name="daily"
-                        label="Share daily totals and reliability as CSV"
-                        content={() => dailyCsv(rows, data)}
-                      />
+              <Label muted>
+                {rows.length} of {length} days recorded through {short(end ?? day.date)}
+              </Label>
+              <Surface>
+                {stats.observed ? (
+                  <>
+                    <Fact label="Days with checks" value={stats.observed} />
+                    {stats.ms != null && (
+                      <>
+                        <Line />
+                        <Fact label="Average latency" value={number(stats.ms) + ' ms'} />
+                      </>
+                    )}
+                    {stats.loss != null && (
+                      <>
+                        <Line />
+                        <Fact label="Packet loss" value={number(stats.loss) + '%'} />
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <Empty>No connection checks recorded for this period.</Empty>
+                )}
+                <Line />
+                <Fact label="Recorded outages" value={stats.outages.length} />
+                {stats.outages.slice(0, limit).map((out, i) => (
+                  <View key={i}>
+                    <Line />
+                    <View style={[s.row, s.inset]}>
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Label>{out.cause}</Label>
+                        <Label muted>
+                          {new Date(out.start * 1000).toLocaleString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}
+                        </Label>
+                      </View>
+                      <Label muted>{out.ongoing ? 'Ongoing' : elapsed(out.end - out.start)}</Label>
                     </View>
+                  </View>
+                ))}
+                {stats.outages.length > 3 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={s.inset}
+                    onPress={() => show(limit >= stats.outages.length ? 3 : limit + 15)}
+                  >
+                    <Label>{limit >= stats.outages.length ? 'Show fewer' : 'Show more outages'}</Label>
+                  </Pressable>
+                )}
+              </Surface>
+              <Label muted>
+                Outages use this device’s time zone. Daily totals follow the router’s calendar.
+              </Label>
+            </View>
+          </>
+        )
+      }
+      devices={
+        day && (
+          <View style={{ gap: 8 }}>
+            <View style={{ gap: 8 }}>
+              <Choices
+                labels={['Time online', 'Usage']}
+                label="Device report"
+                value={mode}
+                change={setMode}
+              />
+            </View>
+            {mode === 'Usage' ? (
+              <DayUsage key={day.date} date={day.date} ready={report.ready} />
+            ) : (
+              <>
+                <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+                  <Label muted>
+                    {short(day.date)} · {visible.length === 1 ? '1 device' : visible.length + ' devices'}
+                  </Label>
+                  {canExport && visible.some((d) => byMac.has(d.id)) && (
+                    <ShareCsv
+                      name={'devices-' + day.date}
+                      label="Share online minutes for known devices as CSV"
+                      content={() => deviceCsv(day.date, visible, byMac)}
+                    />
                   )}
                 </View>
-                <Label muted>
-                  {rows.length} of {length} days recorded through {short(end ?? day.date)}
-                </Label>
                 <Surface>
-                  {stats.observed ? (
-                    <>
-                      <Fact label="Days with checks" value={stats.observed} />
-                      {stats.ms != null && (
-                        <>
-                          <Line />
-                          <Fact label="Average latency" value={number(stats.ms) + ' ms'} />
-                        </>
-                      )}
-                      {stats.loss != null && (
-                        <>
-                          <Line />
-                          <Fact label="Packet loss" value={number(stats.loss) + '%'} />
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <Empty>No connection checks recorded for this period.</Empty>
-                  )}
-                  <Line />
-                  <Fact label="Recorded outages" value={stats.outages.length} />
-                  {stats.outages.slice(0, limit).map((out, i) => (
-                    <View key={i}>
-                      <Line />
-                      <View style={[s.row, s.inset]}>
-                        <View style={{ flex: 1, gap: 4 }}>
-                          <Label>{out.cause}</Label>
-                          <Label muted>
-                            {new Date(out.start * 1000).toLocaleString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              hour: 'numeric',
-                              minute: '2-digit',
-                            })}
-                          </Label>
+                  {!visible.length && <Empty>No device activity for this day.</Empty>}
+                  {visible.slice(0, allOnline || visible.length < 8 ? 40 : 5).map((d, i) => (
+                    <View key={d.id}>
+                      {!!i && <Line />}
+                      <View style={[s.inset, { gap: 10 }]}>
+                        <View style={s.row}>
+                          <Label style={{ flex: 1 }}>{byMac.get(d.id)?.name ?? d.id}</Label>
+                          <Label muted>{elapsed(d.minutes * 60)}</Label>
                         </View>
-                        <Label muted>{out.ongoing ? 'Ongoing' : elapsed(out.end - out.start)}</Label>
+                        <View
+                          accessibilityLabel={d.hours
+                            .map((m, h) =>
+                              m ? hours[h] + ', ' + m + (m === 1 ? ' minute' : ' minutes') : '',
+                            )
+                            .filter(Boolean)
+                            .join(', ')}
+                          accessible
+                          style={{ flexDirection: 'row', gap: 2 }}
+                        >
+                          {d.hours.map((m, h) => (
+                            <View
+                              key={h}
+                              style={{
+                                height: 18,
+                                borderRadius: 3,
+                                flex: 1,
+                                backgroundColor: m ? p.plot : p.rule,
+                                opacity: m ? 0.22 + (0.78 * m) / 60 : 0.6,
+                              }}
+                            />
+                          ))}
+                        </View>
+                        {!i && (
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                            {[hours[0], hours[6], hours[12], hours[18]].map((t) => (
+                              <Label key={t} muted style={{ fontSize: 12, flex: 1 }}>
+                                {t}
+                              </Label>
+                            ))}
+                          </View>
+                        )}
                       </View>
                     </View>
                   ))}
-                  {stats.outages.length > 3 && (
-                    <Pressable
-                      accessibilityRole="button"
-                      style={s.inset}
-                      onPress={() => show(limit >= stats.outages.length ? 3 : limit + 15)}
-                    >
-                      <Label>{limit >= stats.outages.length ? 'Show fewer' : 'Show more outages'}</Label>
-                    </Pressable>
+                  {visible.length >= 8 && (
+                    <>
+                      <Line />
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: allOnline }}
+                        style={s.inset}
+                        onPress={() => showOnline(!allOnline)}
+                      >
+                        <Label style={{ color: p.link }}>
+                          {allOnline
+                            ? 'Show fewer devices'
+                            : visible.length > 40
+                              ? 'Show the 40 most active devices'
+                              : 'Show all devices'}
+                        </Label>
+                      </Pressable>
+                    </>
                   )}
                 </Surface>
-                <Label muted>
-                  Outages use this device’s time zone. Daily totals follow the router’s calendar.
-                </Label>
-              </View>
-            </>
-          )
-        }
-        devices={
-          day && (
-            <View style={{ gap: 8 }}>
-              <View style={{ gap: 8 }}>
-                <Choices
-                  labels={['Time online', 'Usage']}
-                  label="Device report"
-                  value={mode}
-                  change={setMode}
-                />
-              </View>
-              {mode === 'Usage' ? (
-                <DayUsage key={day.date} date={day.date} total={day.total} ready={report.ready} />
-              ) : (
-                <>
-                  <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-                    <Label muted>
-                      {short(day.date)} · {visible.length === 1 ? '1 device' : visible.length + ' devices'}
-                    </Label>
-                    {canExport && visible.some((d) => byMac.has(d.id)) && (
-                      <ShareCsv
-                        name={'devices-' + day.date}
-                        label="Share online minutes for known devices as CSV"
-                        content={() => deviceCsv(day.date, visible, byMac)}
-                      />
-                    )}
-                  </View>
-                  <Surface>
-                    {!visible.length && <Empty>No device activity for this day.</Empty>}
-                    {visible.slice(0, allOnline || visible.length < 8 ? 40 : 5).map((d, i) => (
-                      <View key={d.id}>
-                        {!!i && <Line />}
-                        <View style={[s.inset, { gap: 10 }]}>
-                          <View style={s.row}>
-                            <Label style={{ flex: 1 }}>{byMac.get(d.id)?.name ?? d.id}</Label>
-                            <Label muted>{elapsed(d.minutes * 60)}</Label>
-                          </View>
-                          <View
-                            accessibilityLabel={d.hours
-                              .map((m, h) =>
-                                m ? hours[h] + ', ' + m + (m === 1 ? ' minute' : ' minutes') : '',
-                              )
-                              .filter(Boolean)
-                              .join(', ')}
-                            accessible
-                            style={{ flexDirection: 'row', gap: 2 }}
-                          >
-                            {d.hours.map((m, h) => (
-                              <View
-                                key={h}
-                                style={{
-                                  height: 18,
-                                  borderRadius: 3,
-                                  flex: 1,
-                                  backgroundColor: m ? p.plot : p.rule,
-                                  opacity: m ? 0.22 + (0.78 * m) / 60 : 0.6,
-                                }}
-                              />
-                            ))}
-                          </View>
-                          {!i && (
-                            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                              {[hours[0], hours[6], hours[12], hours[18]].map((t) => (
-                                <Label key={t} muted style={{ fontSize: 12, flex: 1 }}>
-                                  {t}
-                                </Label>
-                              ))}
-                            </View>
-                          )}
-                        </View>
-                      </View>
-                    ))}
-                    {visible.length >= 8 && (
-                      <>
-                        <Line />
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityState={{ expanded: allOnline }}
-                          style={s.inset}
-                          onPress={() => showOnline(!allOnline)}
-                        >
-                          <Label style={{ color: p.link }}>
-                            {allOnline
-                              ? 'Show fewer devices'
-                              : visible.length > 40
-                                ? 'Show the 40 most active devices'
-                                : 'Show all devices'}
-                          </Label>
-                        </Pressable>
-                      </>
-                    )}
-                  </Surface>
-                </>
-              )}
-            </View>
-          )
-        }
-        footer={
-          current &&
-          current !== demo &&
-          via &&
-          current[via] && (
-            <Surface>
-              <Dashboard page="logs" title="Browse archived logs" />
-              <Dashboard page="insights" title="Detailed reports" />
-            </Surface>
-          )
-        }
-      />
-    </PaneLayout>
+              </>
+            )}
+          </View>
+        )
+      }
+      footer={
+        current &&
+        via &&
+        current[via] && (
+          <Surface>
+            <Dashboard page="logs" title="Browse archived logs" />
+            <Dashboard page="insights" title="Detailed reports" />
+          </Surface>
+        )
+      }
+    />
   )
 }

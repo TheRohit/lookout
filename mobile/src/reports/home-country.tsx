@@ -2,7 +2,6 @@ import { Fragment, useEffect, useState, useRef } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import { useLibrary } from '@/connection/provider'
-import { demo } from '@/connection/profiles'
 import { country } from '@/network/globe'
 import world from '@/network/world.json'
 import { AppIcon, Empty, Label, Line, s, usePalette } from '@/ui/core'
@@ -12,7 +11,7 @@ const codes = Object.keys(world.names).sort((a, b) => country(a).localeCompare(c
 
 export function useHomeCountry(detected: string | null) {
   const { current } = useLibrary()
-  const key = current && current !== demo ? 'lookout.map.home.' + current.id : ''
+  const key = current ? 'lookout.map.home.' + current.id : ''
   const [stored, setStored] = useState<{ key: string; value: string; failed?: boolean }>()
   const selected = stored?.key === key ? stored.value : ''
   const saving = useRef(false)
@@ -60,9 +59,7 @@ export function CountryPicker({ choice }: { choice: ReturnType<typeof useHomeCou
   const q = filter.trim().toLowerCase()
   const matches = open ? codes.filter((code) => country(code).toLowerCase().includes(q)) : []
   const exact = q.toUpperCase()
-  const results = (
-    codes.includes(exact) ? [exact, ...matches.filter((code) => code !== exact)] : matches
-  )
+  const results = codes.includes(exact) ? [exact, ...matches.filter((code) => code !== exact)] : matches
   const shown = results.slice(0, 8)
   function choose(code: string) {
     toggle(false)
@@ -135,7 +132,9 @@ export function CountryPicker({ choice }: { choice: ReturnType<typeof useHomeCou
             </Fragment>
           ))}
           {results.length > shown.length && (
-            <Label muted style={s.inset}>{q ? 'Keep typing to narrow the list.' : 'Search to find more countries.'}</Label>
+            <Label muted style={s.inset}>
+              {q ? 'Keep typing to narrow the list.' : 'Search to find more countries.'}
+            </Label>
           )}
         </>
       )}

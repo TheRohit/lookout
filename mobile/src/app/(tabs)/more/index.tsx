@@ -1,9 +1,9 @@
+import { isReadOnly } from '@/transport'
 import { Fragment, useState } from 'react'
 import { View } from 'react-native'
 import { Stack, type Href } from 'expo-router'
 import type { SymbolViewProps } from 'expo-symbols'
 import { useLibrary, useReading } from '@/connection/provider'
-import { demo } from '@/connection/profiles'
 import type { Snapshot } from '@/model'
 import { Page } from '@/ui/connection-state'
 import { Columns } from '@/ui/panes'
@@ -217,8 +217,7 @@ export default function More() {
   // Phone preferences stay available while connecting or recovering a network.
   if (!snapshot) return <Page title="More">{app}</Page>
   const available = ({ href }: Entry) =>
-    (href !== '/update' || (!current?.paired && !current?.pairedKeys)) &&
-    (href !== '/roaming' || snapshot.moves != null)
+    (href !== '/update' || !isReadOnly(current)) && (href !== '/roaming' || snapshot.moves != null)
   const results = query
     ? groups.flatMap(({ title, entries }) =>
         entries.filter(
@@ -233,15 +232,11 @@ export default function More() {
         <Rows entries={entries.filter(available)} data={data} />
       </Section>
     ))
-  const dashboard = current &&
-    current !== demo &&
-    via &&
-    current[via] &&
-    matches('Open web dashboard browser') && (
-      <Surface>
-        <Dashboard title="Open web dashboard" page="" />
-      </Surface>
-    )
+  const dashboard = current && via && current[via] && matches('Open web dashboard browser') && (
+    <Surface>
+      <Dashboard title="Open web dashboard" page="" />
+    </Surface>
+  )
 
   return (
     <>

@@ -26,11 +26,6 @@ export type SyncCommand =
     }
   | { op: 'sync_test'; body: { sink: Sink; token?: string } }
   | { op: 'sync_remove'; body: { id: string; forget_queue: true } }
-export const syncWrites = {
-  sync_apply: true,
-  sync_test: true,
-  sync_remove: true,
-} as const
 
 const gone = 'This destination was removed. Refresh the list.'
 const address = 'Check the destination address.'
@@ -57,6 +52,11 @@ export const syncErrors: Record<string, string> = {
   'this destination comes from turso.env; move it to the settings first (lookout sync migrate)':
     'This destination uses an older setup. Save it once from the dashboard first.',
 }
+export const syncWrites = {
+  sync_apply: { errors: syncErrors, response: 'save' },
+  sync_test: { errors: syncErrors, effect: 'none', response: 'test' },
+  sync_remove: { errors: syncErrors, response: 'remove' },
+} as const
 
 export const kinds: {
   type: SinkType
@@ -389,7 +389,7 @@ export const resumeCommand = (d: Destination): Extract<SyncCommand, { op: 'sync_
   body: { sink: sinkOf(draftOf(d), d.id, true) },
 })
 // Tests the saved settings with the saved secret.
-export const testCommand = (d: Destination): SyncCommand => ({
+export const testCommand = (d: Destination): Extract<SyncCommand, { op: 'sync_test' }> => ({
   op: 'sync_test',
   body: { sink: sinkOf(draftOf(d), d.id, d.enabled) },
 })
@@ -456,79 +456,4 @@ export function testOutcome(type: SinkType, raw: unknown): { ok: boolean; text: 
     ok: false,
     text: 'Couldn’t connect. Check the address and the ' + secret + '.',
   }
-}
-
-// Apply a write to the in-memory example only.
-export function editDemoSync(
-  view: SyncView,
-  command: SyncCommand,
-  now = Math.floor(Date.now() / 1000),
-): SyncView {
-  if (command.op === 'sync_test') return view
-  if (command.op === 'sync_remove')
-    return {
-      ...view,
-      destinations: view.destinations.filter((d) => d.id !== command.body.id),
-    }
-  const { sink } = command.body
-  const saved = view.destinations.find((d) => d.id === sink.id)
-  if (!('type' in sink))
-    return {
-      ...view,
-      destinations: view.destinations.map((d) => (d === saved ? { ...d, enabled: false } : d)),
-    }
-  const next: Destination = {
-    ...(saved ?? {
-      hasToken: true,
-      headerName: '',
-      legacy: false,
-      queued: 0,
-      dropped: 0,
-      last: null,
-      retry: null,
-      failures: 0,
-      slow: false,
-      reason: '',
-    }),
-    id: sink.id,
-    label: sink.label,
-    type: sink.type,
-    url: sink.url ?? '',
-    level: sink.level,
-    interval: sink.interval ?? null,
-    enabled: sink.enabled,
-    headerName: sink.header ? sink.header.split(':')[0] : (saved?.headerName ?? ''),
-    mark: sink.type === 'metrics' ? 'prometheus' : (saved?.mark ?? null),
-    last: saved?.last ?? (sink.type === 'metrics' ? null : now),
-  }
-  return {
-    ...view,
-    destinations: saved
-      ? view.destinations.map((d) => (d === saved ? next : d))
-      : [...view.destinations, next],
-  }
-}
-
-export function demoSyncView(): SyncView {
-  return parseSync({
-    per_device_domains: true,
-    queue_mb: 4,
-    sinks: [
-      {
-        id: 'home',
-        label: 'Home archive',
-        type: 'libsql',
-        url: 'libsql://home-archive.example.com',
-        level: 'totals',
-        enabled: true,
-        interval: 900,
-        has_token: true,
-        status: {
-          queued_rows: 0,
-          dropped: 0,
-          last_ok: Math.floor(Date.now() / 1000) - 120,
-        },
-      },
-    ],
-  })
 }

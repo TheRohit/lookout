@@ -1,33 +1,22 @@
+import { isReadOnly } from '@/transport'
 import { useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import type { SymbolViewProps } from 'expo-symbols'
 import { useLibrary, useReading, report } from '@/connection/provider'
-import { demo } from '@/connection/profiles'
-import type { Command } from '@/transport'
+import { useConfirmation } from './confirmation'
+import { decide, type Proposal } from './decision'
 import { AppIcon, Label, s, Surface, usePalette, useStacked } from '@/ui/core'
-import { editDemo } from './state'
 
-type Proposal = {
-  command: Command
-  title: string
-  detail: string
-  confirm: string
-  success: string
-  destructive?: boolean
-  onStart?: () => void
-  onSuccess?: (result: unknown) => void
-}
-export function useAdmin() {
+export function useAdmin(options?: { fresh: boolean; assertCurrent: () => void; reload: () => void }) {
   const { current, source } = useLibrary()
-  const reading = useReading()
+  const { scope } = useReading()
+  const confirmOnce = useConfirmation(options?.reload)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
   const saving = useRef(false)
-  const simulated = current === demo
-  const paired = !!current?.paired || !!current?.pairedKeys
-  const ready = !!reading.snapshot && !reading.error && !reading.stale && !reading.refreshing
-  const enabled = !paired && ready && !pending
+  const paired = isReadOnly(current)
+  const enabled = !paired && !!scope && !pending && (options?.fresh ?? true)
   function confirm(proposal: Proposal) {
     if (!enabled || saving.current) return
     async function apply() {
@@ -35,32 +24,32 @@ export function useAdmin() {
       saving.current = true
       setPending(true)
       setMessage('')
+      let followUp: Proposal | void = undefined
+      // Bind any second question before the first request can outlive this screen.
+      const askAgain = confirmOnce(() => {
+        if (followUp) confirm(followUp)
+      })
       try {
-        if (simulated) source.applyDemo((previous) => editDemo(previous, proposal.command))
-        else if (source.session) {
-          if (source.get().via !== reading.via) throw Error('The connection changed. Review this action again.')
-          proposal.onStart?.()
-          const result = await source.session.command(proposal.command)
-          proposal.onSuccess?.(result)
-        } else throw new Error('Reconnect to the router before making changes.')
-        setMessage(proposal.success)
+        options?.assertCurrent()
+        const session = source.session
+        if (!session) throw Error('Reconnect to the router before making changes.')
+        followUp = await decide(proposal, (command) => session.command(command), setMessage, options?.reload)
       } catch (error) {
         report(error)
       } finally {
         saving.current = false
         setPending(false)
       }
+      if (followUp) askAgain()
     }
-    Alert.alert(proposal.title, proposal.detail + (simulated ? ' This changes only the demo.' : ''), [
+    const answer = confirmOnce(() => void apply())
+    if (proposal.title === undefined) return answer()
+    Alert.alert(proposal.title, proposal.detail, [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: proposal.confirm,
-        style: proposal.destructive ? 'destructive' : 'default',
-        onPress: () => void apply(),
-      },
+      { text: proposal.confirm, style: proposal.destructive ? 'destructive' : 'default', onPress: answer },
     ])
   }
-  return { enabled, pending, paired, simulated, message, confirm }
+  return { enabled, pending, paired, message, confirm }
 }
 
 type Access = ReturnType<typeof useAdmin>
@@ -81,11 +70,7 @@ export function AddDashboardKey({ detail }: { detail: string }) {
   )
 }
 
-export function Permission({
-  admin,
-}: {
-  admin: Pick<Access, 'paired' | 'pending' | 'message' | 'simulated'>
-}) {
+export function Permission({ admin }: { admin: Pick<Access, 'paired' | 'pending' | 'message'> }) {
   const p = usePalette()
   if (admin.paired)
     return (
@@ -93,7 +78,7 @@ export function Permission({
         <AddDashboardKey detail="Your connection is read-only. A key lets you change router settings." />
       </Surface>
     )
-  if (!admin.message && !admin.pending && !admin.simulated) return null
+  if (!admin.message && !admin.pending) return null
   return (
     <View accessibilityLiveRegion="polite" style={[s.row, { gap: 8 }]}>
       {admin.pending ? (
@@ -102,10 +87,7 @@ export function Permission({
         <AppIcon name={{ ios: 'checkmark.circle.fill', android: 'check_circle' }} color={p.good} size={18} />
       ) : null}
       <Label muted style={{ flex: 1 }}>
-        {admin.pending
-          ? 'Saving changes…'
-          : admin.message ||
-            (admin.simulated ? 'You can try these controls without changing a real network.' : '')}
+        {admin.pending ? 'Saving changes…' : admin.message}
       </Label>
     </View>
   )

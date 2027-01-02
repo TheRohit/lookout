@@ -1,6 +1,15 @@
+import { connectionFormWidth } from '@/ui/adaptive'
+import { isReadOnly } from '@/transport'
 import { useSplit } from './panes'
 import { maxPageWidth, pageInset, showRail } from './adaptive'
-import { ActivityIndicator, Platform, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native'
+import {
+  ActivityIndicator,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import type { ReactNode } from 'react'
@@ -20,7 +29,7 @@ export function Notice() {
   const local = current.local?.startsWith('http://')
   if (source.session && local && error?.code === 'confirm') {
     return (
-      <View style={{ gap: 16, width: '100%', maxWidth: 500, alignSelf: 'center' }}>
+      <View style={{ gap: 16, width: '100%', maxWidth: connectionFormWidth, alignSelf: 'center' }}>
         <View style={{ gap: 6 }} accessibilityLiveRegion="polite">
           <Label accessibilityRole="header" style={{ fontWeight: '600', fontSize: 21, lineHeight: 28 }}>
             Trust this Wi-Fi?
@@ -42,7 +51,7 @@ export function Notice() {
     <Surface>
       <View style={[s.inset, { gap: 6 }]} accessibilityLiveRegion="polite">
         <Label style={{ fontWeight: '600', color: p.ink }}>
-          {error?.code === 'key' && current.paired
+          {error?.code === 'key' && isReadOnly(current)
             ? 'This device no longer has access.'
             : (error?.message ?? 'Waiting for a fresh reading')}
         </Label>
@@ -61,7 +70,7 @@ export function Notice() {
           press={() => source.session?.refresh(true)}
         />
       )}
-      {error?.code === 'key' && current.paired && (
+      {error?.code === 'key' && isReadOnly(current) && (
         <Action title="Pair again" press={() => router.push('/scan')} />
       )}
       {source.session && error?.code !== 'confirm' && error?.code !== 'access' && error?.code !== 'key' && (

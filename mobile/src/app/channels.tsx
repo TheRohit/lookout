@@ -1,18 +1,14 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useState, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-native'
-import { useIsFocused } from 'expo-router'
-import { isUnconfirmed } from '@/transport/admin'
+import { useConfirmation } from '@/admin/confirmation'
+import { channelRecovery, channelTimers, channelView, returnChoice } from '@/network/channel-recovery'
 import { Row } from '@/admin/controls'
 import { report, useLibrary, useReading } from '@/connection/provider'
 import { Choices } from '@/network/layout'
 import type { ChannelCommand } from '@/network/channel-command'
 import {
-  SETTLE,
-  changeDemo,
   changeProblem,
   choiceName,
-  demoChannels,
-  follow,
   inUse,
   neighbours,
   parseChannels,
@@ -20,13 +16,11 @@ import {
   radarEvents,
   radarUntil,
   review,
-  settling,
   span,
   target,
   targetName,
   verdict,
   wait,
-  type Change,
   type ChannelDoc,
   type ChannelRadio,
   type Choice,
@@ -38,11 +32,6 @@ import { Dashboard } from '@/ui/dashboard'
 import { dbm } from '@/ui/measurements'
 
 type Body = ChannelCommand['body']
-// The example network's channels, and where each radio was before the last
-// change made here. Both last as long as the app stays open.
-let example = demoChannels()
-const readExample = () => example
-const before = new Map<string, { ch: number; width: number; at: number }>()
 const seconds = () => Date.now() / 1000
 const devices = (n: number) => (n === 1 ? '1 device' : n + ' devices')
 
@@ -51,11 +40,13 @@ function Status({
   radio: r,
   now,
   waiting,
+  uncertain,
 }: {
   doc: ChannelDoc
   radio: ChannelRadio
   now: number
   waiting: boolean
+  uncertain: boolean
 }) {
   const p = usePalette()
   const c = doc.change
@@ -70,16 +61,22 @@ function Status({
         : { band: r.band, ch: c.ch ?? r.channel, width: c.width ?? undefined },
     ),
   )
-  const title =
-    state === 'switching'
+  const unverified = state !== 'done' && (uncertain || (state === 'kept' && (waiting || r.gone)))
+  const title = unverified
+    ? 'Checking the ' + r.band + ' GHz channel'
+    : state === 'switching'
       ? c.restore
         ? 'Restoring ' + what + ' on ' + r.band + ' GHz'
         : 'Switching ' + r.band + ' GHz to ' + what
       : state === 'done'
         ? r.band + ' GHz is ' + (c.restore ? 'back at ' : 'on ') + what
         : 'Still on ' + inUse(r)
-  const detail =
-    state === 'switching'
+  const detail = unverified
+    ? (uncertain ? 'The router didn’t confirm the change to ' + what + '. ' : '') +
+      'Waiting for a new reading. The radio was last on ' +
+      inUse(r) +
+      '.'
+    : state === 'switching'
       ? 'Devices on ' +
         r.band +
         ' GHz reconnect ' +
@@ -262,7 +259,7 @@ function Radio({
   count: number
   // A change is being sent or is still landing, or changes are not possible now.
   locked: boolean
-  prior?: { ch: number; width: number; at: number }
+  prior?: ReturnType<typeof returnChoice>
   send: (body: Body) => void
 }) {
   const p = usePalette()
@@ -366,10 +363,8 @@ function Radio({
     .slice()
     .sort((x, y) => +(y === best) - +(x === best) || (x.busy ?? 101) - (y.busy ?? 101) || y.width - x.width)
   const actDfs = act ? target(r, act).dfs : false
-  const back: Body | undefined =
-    prior && (b === '5' ? { band: b, ch: prior.ch, width: prior.width } : { band: b, ch: prior.ch })
-  const c = doc.change
-  const backWait = c && c.band === b ? c.at + c.eta + SETTLE : prior ? prior.at + SETTLE : 0
+  const back = prior?.body
+  const backWait = prior?.until ?? 0
   const backProblem = back && now >= backWait && !moving ? changeProblem(doc, r, back, now) : null
   return (
     <View style={{ gap: 14 }}>
@@ -514,61 +509,39 @@ function Radio({
 }
 
 export default function Channels() {
-  const { data, notice, preview, reload, enabled } = useReport('channels', parseChannels, readExample)
+  const { data, notice, reload, enabled, assertCurrent, visible, ready, failed } = useReport(
+    'channels',
+    parseChannels,
+  )
   const { snapshot } = useReading()
   const { current, source } = useLibrary()
-  const focused = useIsFocused()
+  const confirmOnce = useConfirmation()
+  const recovery = channelRecovery(current ?? source)
+  const state = useSyncExternalStore(recovery.subscribe, recovery.get, recovery.get)
   const [now, setNow] = useState(seconds)
   const [band, setBand] = useState('')
-  const [sending, setSending] = useState(false)
-  const busy = useRef(false)
-  // The last good reading and the change sent from here, for this network only.
-  const [kept, keep] = useState<{
-    source: typeof source
-    raw?: ChannelDoc
-    doc?: ChannelDoc
-    sent: Change | null
-  }>({ source, sent: null })
-  const mine = kept.source === source ? kept : { source, sent: null, raw: undefined, doc: undefined }
-  const fresh = data && mine.raw !== data ? data : undefined
-  // doc already holds a restarting radio from the reading before it.
-  const doc = follow(fresh, mine.doc, mine.sent, now)
-  if (fresh) keep({ source, raw: fresh, doc, sent: mine.sent })
-  const active = !!doc?.change && settling(doc.change, now)
+  const view = channelView(state, data, now)
+  const { active, waiting, locked } = view
+  const doc = snapshot ? view.doc : undefined
   useEffect(() => {
-    if (!focused) return
-    setNow(seconds())
-    const tick = setInterval(() => setNow(seconds()), active ? 1000 : 15000)
-    const poll = setInterval(reload, active ? 8000 : 30000)
-    return () => {
-      clearInterval(tick)
-      clearInterval(poll)
-    }
-  }, [focused, active, reload])
+    if (data) recovery.read(data, seconds())
+  }, [recovery, data])
+  const poll = ready && !state.pending && (!!data || failed)
+  useEffect(
+    () => channelTimers(visible, active, poll, () => setNow(seconds()), reload),
+    [visible, active, poll, reload],
+  )
 
   const radios = doc?.radios ?? []
   const bands = ['5', '2.4'].filter((b) => radios.some((r) => r.band === b))
-  const chosen = bands.includes(band) ? band : bands[0]
+  const preferred = doc?.change?.band
+  const chosen = bands.includes(band) ? band : preferred && bands.includes(preferred) ? preferred : bands[0]
   const radio = radios.find((r) => r.band === chosen)
   const on = (snapshot?.devices ?? []).filter((d) => d.link === 'wifi' && !d.node && d.band === chosen)
-  const key = (current?.id ?? '') + '|' + chosen
-  const prior = before.get(key)
-  // Back where it was: nothing left to undo.
-  if (
-    prior &&
-    radio &&
-    !radio.gone &&
-    !active &&
-    !sending &&
-    !!data &&
-    now >= prior.at + SETTLE &&
-    span(radio.band, radio.channel, radio.width)[0] === span(radio.band, prior.ch, prior.width)[0] &&
-    (radio.band !== '5' || radio.width === prior.width)
-  )
-    before.delete(key)
 
   function send(body: Body) {
-    if (!enabled || !data || !doc || !radio || busy.current) return
+    const session = source.session
+    if (!enabled || !data || !doc || !radio || !session || locked) return
     const problem = changeProblem(doc, radio, body, seconds())
     if (problem) return report(new Error(problem))
     const text = review(
@@ -577,68 +550,24 @@ export default function Channels() {
       on.length,
       on.some((d) => d.me),
     )
-    const r = radio
-    async function apply() {
-      if (busy.current || !doc) return
-      const at = Math.floor(seconds())
-      const late = changeProblem(doc, r, body, at)
-      if (late) return report(new Error(late))
-      busy.current = true
-      setSending(true)
-      const t = target(r, body)
-      const was = {
-        ch: span(r.band, r.channel, r.width)[0],
-        width: r.width,
-        at,
-      }
+    const apply = async () => {
       try {
-        if (preview) {
-          example = changeDemo(example, body, at)
-          before.set(key, was)
-        } else if (source.session) {
-          const result = (await source.session.command({
-            op: 'chan_set',
-            body,
-          })) as Record<string, unknown> | null
-          const value = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-          // Show it at once. The next reading confirms it.
-          const sent = {
-            at,
-            band: r.band,
-            ch: value(result?.ch) ?? t.ch,
-            width: value(result?.width) ?? t.width,
-            restore: t.restore,
-            eta: value(result?.eta_s) ?? text.eta,
-          }
-          keep((k) => (k.source === source ? { ...k, sent } : k))
-          if (!t.restore) before.set(key, was)
-        } else throw new Error('Reconnect to the router before making changes.')
-      } catch (error) {
-        // Changing channels can drop Wi-Fi before the response arrives.
-        // Retain the return path and follow readings without repeating the POST.
-        if (isUnconfirmed(error)) {
-          if (!t.restore) before.set(key, was)
-          const sent = { at, band: r.band, ch: t.ch, width: t.width, restore: t.restore, eta: text.eta }
-          keep((k) => (k.source === source ? { ...k, sent } : k))
-        }
-        report(error)
-      } finally {
-        busy.current = false
-        setSending(false)
-        setNow(seconds())
+        assertCurrent()
+        await recovery.apply(session, doc, body, Math.floor(seconds()))
         reload()
+      } catch (error) {
+        report(error)
       }
     }
-    Alert.alert(text.title, text.detail + (preview ? '\n\nThis changes only the demo.' : ''), [
+    Alert.alert(text.title, text.detail, [
       { text: 'Cancel', style: 'cancel' },
-      { text: text.confirm, onPress: () => void apply() },
+      { text: text.confirm, onPress: confirmOnce(() => void apply()) },
     ])
   }
 
-  const waiting = active && !data
   return (
     <Page>
-      {!waiting && notice}
+      {!(active && waiting) && notice}
       {bands.length > 1 && (
         <Choices
           label="Band"
@@ -647,7 +576,9 @@ export default function Channels() {
           change={(label) => setBand(label.replace(' GHz', ''))}
         />
       )}
-      {doc && radio && <Status doc={doc} radio={radio} now={now} waiting={waiting} />}
+      {doc && radio && (
+        <Status doc={doc} radio={radio} now={now} waiting={waiting} uncertain={state.uncertain} />
+      )}
       {doc && radio && !radio.gone && (
         <Radio
           key={radio.id}
@@ -655,8 +586,8 @@ export default function Channels() {
           radio={radio}
           now={now}
           count={on.length}
-          locked={sending || active || !data || !enabled}
-          prior={before.get(key)}
+          locked={locked || !enabled}
+          prior={returnChoice(state, radio)}
           send={send}
         />
       )}
@@ -678,11 +609,9 @@ export default function Channels() {
           </View>
         </Surface>
       )}
-      {!preview && (
-        <Surface>
-          <Dashboard page="channels" title="Open the channel chart" />
-        </Surface>
-      )}
+      <Surface>
+        <Dashboard page="channels" title="Open the channel chart" />
+      </Surface>
     </Page>
   )
 }

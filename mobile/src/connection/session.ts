@@ -1,3 +1,4 @@
+import { commandPolicy, isUnconfirmed } from '../transport/operations.ts'
 import { mergeLog, routerWindow, type LogEvent } from '../network/events-log.ts'
 import { withUploads } from './samples.ts'
 import { deviceImages } from './device-images.ts'
@@ -11,13 +12,21 @@ import {
   type createTransport,
 } from '../transport/index.ts'
 
+// Stable across ordinary polls, unique even if the same route comes back.
+let nextScope = 0
+
 export type Reading = {
+  scope?: number
   activity?: readonly LogEvent[]
   snapshot?: Snapshot
   via?: Via
   error?: TransportError
   stale?: boolean
   refreshing?: boolean
+}
+
+function fresh(reading: Reading) {
+  return reading.snapshot && reading.via && !reading.error && !reading.stale && !reading.refreshing
 }
 
 type Client = ReturnType<typeof createTransport>
@@ -45,7 +54,15 @@ export class Session {
     if (!client.paired) this.images = deviceImages(client.query)
   }
 
+  private invalidate() {
+    if (this.reading.scope !== undefined) {
+      this.reading = { ...this.reading, scope: undefined }
+      this.publish(this.reading)
+    }
+  }
+
   private cancel() {
+    this.invalidate()
     clearTimeout(this.timer)
     this.request?.abort()
     this.request = undefined
@@ -66,28 +83,36 @@ export class Session {
   }
 
   private connectedRoute(erase?: symbol) {
-    if (erase !== this.erasing) throw new Error('Wait for a fresh reading from this router and try again.')
-    const { via, error, snapshot, stale, refreshing } = this.reading
-    if (!this.active || !this.connected || !snapshot || error || stale || refreshing || !via) {
+    const { via, scope } = this.reading
+    // Only an erase already draining its final poll may use a retired scope.
+    const allowed = erase === this.erasing && (erase ? fresh(this.reading) : scope)
+    if (!this.active || !this.connected || !via || !allowed) {
       throw new Error('Wait for a fresh reading from this router and try again.')
     }
     return via
   }
 
   async query(op: Query, params: Record<string, string>, signal: AbortSignal) {
-    return this.client.query(this.connectedRoute(), op, params, signal)
+    const { scope } = this.reading
+    const result = await this.client.query(this.connectedRoute(), op, params, signal)
+    if (signal.aborted || scope !== this.reading.scope) {
+      throw Error('The connection changed. Reload this report.')
+    }
+    return result
   }
 
   async command(action: Command) {
     const via = this.connectedRoute()
     // Even a partial erase may have removed local files. Never retain the
     // previous reading after a history request, including on timeout.
-    if (action.op === 'erase_history' || action.op === 'reset_all') {
+    const { effect } = commandPolicy(action.op)
+    if (effect === 'erase') {
       // The router removes state.json before it acknowledges a reset. A
       // poll at that point would see a 503 and abort the pending POST.
       // Drain a read already in progress, since aborting it invalidates
       // the authenticated route. Never follow a route change to erase.
       const erase = (this.erasing = Symbol())
+      this.invalidate()
       clearTimeout(this.timer)
       try {
         if (this.polling) await this.polling
@@ -102,22 +127,19 @@ export class Session {
         }
       }
     }
-    // This operation returns its own read-only report. It never changes DNS
-    // or the live snapshot. Never send a login on a fallback route.
-    if (action.op === 'adguard_connection') {
-      if (action.via !== via) throw new Error('The connection changed. Check the server again.')
-      return this.client.command(via, action)
-    }
-    const result = await this.client.command(via, action)
-    // Update reports have their own status endpoint. Keep the live route
-    // available for monitoring the install, including immediately after POST.
+    if ('via' in action && action.via !== via)
+      throw new Error('The connection changed. Check the server again.')
+    const scope = this.reading.scope
+    const result = await this.client.command(via, action).catch((error) => {
+      if (effect !== 'none' && isUnconfirmed(error) && this.reading.scope === scope) this.refresh()
+      throw error
+    })
+    // A consent challenge has not committed the command yet.
     if (
-      action.op !== 'sync_test' &&
-      action.op !== 'mobile_invite' &&
-      action.op !== 'update_check' &&
-      action.op !== 'update_install' &&
+      effect !== 'none' &&
       this.active &&
-      this.reading.via === via
+      this.reading.scope === scope &&
+      !(result && typeof result === 'object' && 'need_consent' in result)
     )
       this.refresh()
     return result
@@ -144,7 +166,12 @@ export class Session {
   }
 
   private update(change: Reading) {
-    this.reading = { ...this.reading, ...change }
+    const next = { ...this.reading, ...change }
+    next.scope =
+      fresh(next) && !this.erasing
+        ? ((next.via === this.reading.via ? this.reading.scope : undefined) ?? ++nextScope)
+        : undefined
+    this.reading = next
     this.publish(this.reading)
   }
 
@@ -169,6 +196,7 @@ export class Session {
       this.failures = 0
       this.images?.connect(result.stale ? undefined : result.via)
       if (
+        !this.reading.scope ||
         result.raw ||
         this.reading.error ||
         this.reading.refreshing ||

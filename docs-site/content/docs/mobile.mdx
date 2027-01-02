@@ -25,6 +25,8 @@ If a build isn’t available for your device, you can still use the dashboard in
 
 A paired phone can read the network snapshot, including device names, addresses and activity. It cannot change settings. Use **Revoke paired phones** on the Remote access page to invalidate all paired phone credentials and pending codes. Changing the dashboard key also invalidates them. Removing a network on your phone only clears its local connection.
 
+A pairing key stays read-only even if you paste it manually. Use it with the address it was issued for. To manage the router, open the network menu and choose **Add dashboard key**. Lookout checks the new key before replacing your paired connection.
+
 If you don’t see **Pair phone**, update Lookout on the router or connect with your dashboard key.
 
 ## Connect with your dashboard key
@@ -46,6 +48,8 @@ The default name is **Home**. Expand **Network name and other addresses** to cha
 If Lookout can’t open your saved networks, unlock the phone and choose **Try again**. Your saved connections stay unchanged.
 
 When you reopen a saved network, Lookout waits for the first reading. If you can’t connect, tap the network name at the top to check the address or switch routers. You don’t need to remove the network.
+
+On a tablet, the device list and selected device appear side by side when there’s enough room. Use **Overview**, **Activity** and **Controls** to switch sections. If the connection changes, wait for fresh settings before making changes.
 
 ## Explore your network
 
@@ -119,7 +123,7 @@ Tap the clock on **Home** to open **Activity log**. It searches the events avail
 
 - Expand a radio to see connected devices. Check the link speeds and retry percentages on a device. High retry rates mean Wi-Fi frames often need another attempt. Compare the recent trend with signal strength. **Coverage** compares saved room readings and suggests a band when enough data is available.
 - **Roaming today** shows when devices moved between access points, newest first. Tap a move to open that device. The day starts at the router’s midnight. The total can exceed the available details because the router keeps a limited history and private devices are excluded from the list.
-- **Channels** shows the latest survey from the router. Compare the choices for each band. **Review this change** shows the expected interruption and how many devices are affected. Wi-Fi may disconnect. Wait for the radio to settle before checking the result. If a previous channel is available, **Go back** asks for confirmation before changing it again. The app forgets that choice when it restarts.
+- **Channels** shows the latest survey from the router. Compare the choices for each band. **Review this change** shows the expected interruption and how many devices are affected. Wi-Fi may disconnect. If you lose the connection, reopen Channels to check the result. Lookout waits for a fresh reading without repeating the change. If a previous channel is available, **Go back** asks for confirmation before changing it again. The app forgets that choice when it restarts.
 - **Access points** lets you add, rename, change the address of or remove an access point. Expand **Device sharing** to check its software, request a setup command, check the connection or stop sharing. Setup still requires running the command on the access point. Treat the command like a password.
 
 - **Other Lookouts** lists nearby dashboards reported by the router. Check the name and address before adding one to the router menu or replacing an old address. This does not sign the phone in to that dashboard.
@@ -154,13 +158,13 @@ Tap the network name at the top of any tab to open **Networks**. Tap **+** in th
 - For Tailscale, connect your phone to the same Tailscale network as your router. Use the dashboard’s HTTPS address.
 - Cloudflare Tunnel uses **Sign in with browser**. **Open dashboard in browser** opens the original web interface and also works with browser-only login.
 
-Lookout tries eligible local, VPN and tunnel addresses in that order. It pauses live updates in the background. If the router becomes unreachable, the last reading stays on screen with its timestamp. A sign-in error clears that reading. A phone connected remotely may be unable to identify its own Wi-Fi signal.
+Lookout tries eligible local, VPN and tunnel addresses in that order. It pauses live updates in the background. If the connection changes while you’re reviewing an action, reopen the action and confirm it on the current network. If the router becomes unreachable, the last reading stays on screen with its timestamp. A sign-in error clears that reading. A phone connected remotely may be unable to identify its own Wi-Fi signal.
 
 ## Update the mobile app
 
 Release builds check for compatible fixes at launch. You can keep using the app while a fix downloads. Close and reopen Lookout to apply a pending fix. You can still open the app offline.
 
-Tap **More → App updates** to check for a new version. The number beside it is the installed app version. You can check for updates and change the appearance even when your router is offline. You can also visit the [download page](/download) on your phone or computer.
+Tap **More → App updates** to check for a new version. The number beside it is the installed app version. You can check for updates and change the appearance even when your router is offline. The [download page](/download) shows the same approved version for your platform. Android and iOS can have different versions. If Lookout can’t check for a new download, it still checks for fixes that work with your installed version.
 
 - On Android, install the new APK over the existing app. If the phone reports a signing conflict, stop and check the source of the file. Uninstalling can erase saved connections.
 - On iPhone and iPad, sign the new IPA with the same account and app identifier. Renew your free signature before it expires. A downloaded fix cannot extend it.

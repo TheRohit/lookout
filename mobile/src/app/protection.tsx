@@ -151,7 +151,7 @@ export default function Protection() {
           <Permission admin={admin} />
         </>
       )}
-      {d && via && !d.router.ap && !d.admin.ownsBlocker && !admin.paired && !admin.simulated && (
+      {d && via && !d.router.ap && !d.admin.ownsBlocker && !admin.paired && (
         <BlockerConnection key={current?.id + '-' + via} via={via} enabled={admin.enabled} />
       )}
       {ad && (

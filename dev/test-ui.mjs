@@ -931,6 +931,13 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
     tailscale: { ...ts, url: "https://router.ts.net.example.org" },
     cloudflare: { ...cf, hostname: "user:password@host.example.org" },
   }, "http://192.168.example.com"), []);
+  // Use a public HTTP page when testing remote offers, so no local fallback can pass.
+  for (const [via, origin, valid] of json("tests/fixtures/mobile-origins.json")) {
+    const status = via === "cloudflare" ? { cloudflare: { ...cf, hostname: origin.slice("https://".length) } }
+                 : via === "tailscale" ? { tailscale: { ...ts, url: origin } } : {};
+    check(`pair: ${via} ${origin}`, routes(status, via === "local" ? origin : "http://example.org"),
+      valid ? [{ origin, via }] : []);
+  }
   const qr = vm.runInNewContext(read("router/www/qrcode.js") + "\nqrcode(0, 'M')");
   qr.addData(JSON.stringify({ lookout: 1, ...tunnel, code: "a".repeat(32) }));
   qr.make();

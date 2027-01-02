@@ -3,7 +3,6 @@ import {
   use,
   useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -15,16 +14,15 @@ import * as Net from 'expo-network'
 import * as SplashScreen from 'expo-splash-screen'
 import { accessToken } from '@/access'
 import { createTransport, TransportError } from '@/transport'
-import { demoState, type Snapshot } from '@/model'
-import { demo, load, save, type Library, type Network } from './profiles'
+import { load, save, type Change, type Library, type Network } from './profiles'
 import { Session, type Reading } from './session'
 
 function reader(network?: Network) {
   const listeners = new Set<() => void>()
   let device: string | undefined
-  let value: Reading = network === demo ? { snapshot: demoState() } : {}
+  let value: Reading = {}
   let session: Session | undefined
-  if (network && network !== demo) {
+  if (network) {
     try {
       const client = createTransport(network, { fetch, getAccessToken: accessToken })
       session = new Session(client, (next) => {
@@ -38,11 +36,6 @@ function reader(network?: Network) {
   }
   return {
     session,
-    applyDemo(update: (previous: Snapshot) => Snapshot) {
-      if (network !== demo || !value.snapshot) return
-      value = { snapshot: update(value.snapshot) }
-      listeners.forEach((listener) => listener())
-    },
     get: () => value,
     selectDevice(mac: string) {
       device = mac
@@ -95,7 +88,7 @@ function observe(session: Session) {
 type Store = {
   library: Library
   current?: Network
-  commit: (next: Library) => Promise<void>
+  commit: (change: Change) => Promise<Library>
   source: ReturnType<typeof reader>
 }
 const Context = createContext<Store | null>(null)
@@ -127,7 +120,6 @@ export function Provider({ children }: { children: ReactNode }) {
   const { colors } = useTheme()
   const [library, setLibrary] = useState<Library>()
   const [failed, setFailed] = useState(false)
-  const saving = useRef(false)
   const current = library?.items.find((n) => n.id === library.selected)
   const source = useMemo(() => reader(current), [current])
   useEffect(() => source.session && observe(source.session), [source])
@@ -145,7 +137,7 @@ export function Provider({ children }: { children: ReactNode }) {
       active = false
       setFailed(true)
     }, 5000)
-    load().then(
+    load(() => active).then(
       (saved) => {
         clearTimeout(timeout)
         if (active) setLibrary(saved)
@@ -160,17 +152,11 @@ export function Provider({ children }: { children: ReactNode }) {
       active = false
     }
   }, [failed])
-  async function commit(next: Library) {
-    if (!library || saving.current) throw Error('Please wait for the previous change.')
-    saving.current = true
-    try {
-      await save(next, library)
-      setLibrary(next)
-    } catch {
-      throw Error('Couldn’t save your networks. Unlock your device and try again.')
-    } finally {
-      saving.current = false
-    }
+  async function commit(change: Change) {
+    if (!library) throw Error('Wait for your networks to load.')
+    const next = await save(library, change)
+    setLibrary(next)
+    return next
   }
   if (!library)
     return (

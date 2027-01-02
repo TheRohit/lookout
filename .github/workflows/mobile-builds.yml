@@ -28,6 +28,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      - run: node scripts/check-version.mjs
       - run: npm ci
       - run: npm run check && npm test && npm run test:router
       - uses: actions/setup-java@v4

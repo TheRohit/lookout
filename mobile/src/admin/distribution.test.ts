@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { demoState } from '../model/index.ts'
+import { demoState } from '../model/demo.ts'
 import { distribution } from './distribution.ts'
 
 const device = demoState().devices[0]

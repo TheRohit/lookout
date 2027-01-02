@@ -266,9 +266,11 @@ function phoneRoutes(st, current) {
     let u;
     try { u = new URL(address); } catch (_) { return; }
     if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return;
+    if (u.port === '0' || (!u.hostname.startsWith('[') && u.hostname.split('.').some(
+        label => !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))) return;
     if (via === 'local') {
       if (u.protocol !== 'https:' && !(u.protocol === 'http:' &&
-          /^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[f[cd]|\[::1\])/.test(u.hostname) &&
+          /^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[f[cd][\da-f]{2}:|\[::1\])/.test(u.hostname) &&
           (/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname.startsWith('[')))) return;
     } else if (u.protocol !== 'https:' || u.port ||
                !/^[a-z0-9.-]+\.[a-z][a-z0-9-]+$/.test(u.hostname) || u.hostname.endsWith('.trycloudflare.com') ||

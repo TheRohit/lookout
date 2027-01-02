@@ -1,4 +1,4 @@
-import { PaneLayout } from './panes'
+import { showBottomFade } from './adaptive'
 import { Stack } from 'expo-router/stack'
 import { Platform, useColorScheme, StyleSheet, View, useWindowDimensions } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
@@ -9,7 +9,7 @@ import { usePalette } from './core'
 function ScrollEdge() {
   const { height, width } = useWindowDimensions()
   const p = usePalette()
-  if (Platform.OS !== 'ios' || width >= 768 || width > height) return null
+  if (Platform.OS !== 'ios' || !showBottomFade(width, height)) return null
   return (
     <View pointerEvents="none" style={styles.edge}>
       <Svg width="100%" height="100%">
@@ -31,7 +31,7 @@ const styles = StyleSheet.create({
 export default function TabStack() {
   const p = usePalette()
   return (
-    <PaneLayout>
+    <>
       <Stack
         screenOptions={{
           statusBarStyle: useColorScheme() === 'dark' ? 'light' : 'dark',
@@ -46,6 +46,6 @@ export default function TabStack() {
         }}
       />
       <ScrollEdge />
-    </PaneLayout>
+    </>
   )
 }

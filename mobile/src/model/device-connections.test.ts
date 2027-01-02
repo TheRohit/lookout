@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { demoState, parseState } from './index.ts'
+import { demoState } from './demo.ts'
+import { parseState } from './index.ts'
 import { savedConnections, openConnections, filterConnections } from './device-connections.ts'
 
 const mac = '02:00:5e:00:00:01'

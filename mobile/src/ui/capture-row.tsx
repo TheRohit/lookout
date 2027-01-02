@@ -1,3 +1,4 @@
+import { useConfirmation } from '@/admin/confirmation'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Platform } from 'react-native'
 import { File, Paths } from 'expo-file-system'
@@ -9,6 +10,7 @@ import type { Device } from '@/model'
 import type { Via } from '@/transport'
 
 export function CaptureRow({ device, enabled }: { device: Device; enabled: boolean }) {
+  const confirmOnce = useConfirmation()
   const { source } = useLibrary()
   const { via } = useReading()
   const { mac, ip } = device
@@ -30,9 +32,7 @@ export function CaptureRow({ device, enabled }: { device: Device; enabled: boole
     return (
       !signal.aborted &&
       r.via === route &&
-      !r.stale &&
-      !r.error &&
-      !r.refreshing &&
+      !!r.scope &&
       r.snapshot?.canCapture &&
       r.snapshot.devices.some((d) => d.mac === mac && d.ip === ip && d.online && !d.private && !d.upstream)
     )
@@ -112,7 +112,7 @@ export function CaptureRow({ device, enabled }: { device: Device; enabled: boole
       'The router records 30 seconds of traffic, replacing its previous capture. The file may contain private data. Only share it with someone you trust.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Start capture', onPress: () => void start(via, signal) },
+        { text: 'Start capture', onPress: confirmOnce(() => void start(via, signal)) },
       ],
     )
   }
