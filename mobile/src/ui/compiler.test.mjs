@@ -330,7 +330,7 @@ test('release tabs and feeds render before and after the first router snapshot',
         const welcome = renderToStaticMarkup(createElement(Welcome))
         assert.match(welcome, /Connect to Lookout/)
         assert.match(welcome, /Scan pairing code/)
-        assert.match(welcome, /Home Wi-Fi.*Private VPN.*Protected tunnel/)
+        assert.match(welcome, /Home Wi-Fi.*Tailscale.*Cloudflare Tunnel/)
         assert.doesNotMatch(welcome, /NaN|Infinity/)
         // Keep the dot grid batched rather than adding a native view per dot.
         const paths = welcome.match(/<path /g) ?? []

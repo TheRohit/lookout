@@ -1,4 +1,4 @@
-# Browser sign-in for a protected tunnel
+# Browser sign-in for Cloudflare Tunnel
 
 Use this with an existing tunnel and a self-hosted Access application that protects the **whole dashboard hostname**. The router keeps its own access key. Browser sign-in authorizes a person to reach the hostname. Creating the tunnel and setting the policy are separate steps.
 

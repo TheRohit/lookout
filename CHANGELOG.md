@@ -5,6 +5,8 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+- **Mobile setup** now shows Tailscale and Cloudflare Tunnel by name when adding or managing a network.
+
 - **More** now puts Appearance and App updates first, even when the router is offline. Open Router settings, History and storage, and Router updates directly under Administration.
 
 - **Mobile navigation** groups device details into Overview, Activity and Controls. Switch tabs without losing your place in Performance and daily reports on phones. Android headers now match the page background without a shadow. Keyboard focus on Home moves from internet status to the time range menu. Tab underlines stay even in dark mode.

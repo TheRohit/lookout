@@ -196,7 +196,7 @@ export function dashboard(
       }
       if (via === 'cloudflare') {
         const token = await options.getAccessToken?.(origin)
-        if (!token || /\s/.test(token)) throw new RequestError('Sign in to your protected tunnel again.')
+        if (!token || /\s/.test(token)) throw new RequestError('Sign in to Cloudflare Access again.')
         headers.Authorization = 'Bearer ' + token
       }
       const init: Request = { headers, signal: controller.signal, credentials: 'omit', redirect: 'manual' }

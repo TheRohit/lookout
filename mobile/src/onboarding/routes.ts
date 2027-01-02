@@ -1,6 +1,8 @@
 import { normalizeOrigin, type Via } from '../transport/index.ts'
 
 export const routes = ['local', 'tailscale', 'cloudflare'] as const
+const tailscale = 'Tailscale'
+const cloudflare = 'Cloudflare Tunnel'
 export const option = {
   local: {
     tab: 'Wi-Fi',
@@ -13,22 +15,22 @@ export const option = {
     icon: { ios: 'wifi', android: 'wifi' },
   },
   tailscale: {
-    tab: 'VPN',
-    label: 'Private VPN',
-    title: 'Private VPN',
+    tab: tailscale,
+    label: tailscale,
+    title: tailscale,
     detail: 'Use your .ts.net address',
     hint: 'router.example.ts.net',
-    help: 'Join the same VPN as your router. Paste the .ts.net address from Remote access.',
+    help: 'Connect to the same Tailscale network as your router. Paste the .ts.net address from Remote access.',
     error: 'Use the secure dashboard address ending in .ts.net from Remote access.',
     icon: { ios: 'lock.shield', android: 'vpn_lock' },
   },
   cloudflare: {
-    tab: 'Tunnel',
-    label: 'Protected tunnel',
-    title: 'Protected tunnel',
+    tab: cloudflare,
+    label: cloudflare,
+    title: cloudflare,
     detail: 'Sign in through your browser',
     hint: 'home.example.com',
-    help: 'Enter your protected dashboard address. Sign in through your browser to finish connecting.',
+    help: 'Enter the dashboard address protected by Cloudflare Access. Sign in through your browser to finish connecting.',
     error: 'Enter your protected hostname, such as home.example.com, without a path or port.',
     icon: { ios: 'globe', android: 'public' },
   },

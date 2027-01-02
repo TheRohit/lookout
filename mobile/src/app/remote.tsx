@@ -65,9 +65,7 @@ function RouterServices() {
               <View style={[s.inset, s.row]}>
                 <ServiceMark service={path} />
                 <View style={{ flex: 1, gap: 4 }}>
-                  <Label style={{ fontWeight: '600' }}>
-                    {path === 'tailscale' ? 'Private VPN' : 'Web tunnel'}
-                  </Label>
+                  <Label style={{ fontWeight: '600' }}>{option[path].title}</Label>
                   <Label muted>
                     {serviceState(service)}
                     {service.version ? ' · ' + service.version : ''}
@@ -77,7 +75,7 @@ function RouterServices() {
               {path === 'tailscale' ? (
                 <>
                   <Fact label="Hostname" value={service.name} />
-                  <Fact label="VPN address" value={service.ip4 ?? service.ip6} />
+                  <Fact label="Tailscale IP" value={service.ip4 ?? service.ip6} />
                 </>
               ) : (
                 <>
@@ -100,7 +98,7 @@ function RouterServices() {
               {service.rss_kb != null && <Fact label="Memory" value={bytes(service.rss_kb * 1024)} />}
               {via === 'local' &&
                 serviceActions(path, service).map((verb) => {
-                  const name = path === 'tailscale' ? 'private VPN' : 'web tunnel'
+                  const name = option[path].title
                   const stop = verb === 'disconnect',
                     check = verb === 'verify'
                   const title = check ? 'Check tunnel sign-in' : (stop ? 'Turn off ' : 'Turn on ') + name

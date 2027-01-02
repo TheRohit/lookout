@@ -19,8 +19,8 @@ To try the real API locally, run `python3 dev/mock.py 8765 --showcase` from the 
 ## Connect
 
 - Prefer **Remote access → Pair phone** on the dashboard. The read-only credentials work only for state. Scan one code per address. Use **Networks → Pair another address** for an additional route to the same router.
-- Manual profiles use the full dashboard key for control and reporting. Router changes require a fresh reading on the same connection. A failed write is never replayed on another route. On first launch, select Home Wi-Fi, Private VPN or Protected tunnel. The form extracts the origin from pasted dashboard links. The transport accepts only origins without paths. Private HTTP connections require trusted Wi-Fi confirmation. The Android manifest allows HTTP because the IP is entered at runtime. Both the scanner and transport enforce the private address rule.
-- See [protected tunnel sign-in](ACCESS.md) for the browser callback and [remote access](../docs/remote-access.md) for private VPN setup. Advanced configuration opens the matching page in a browser with its own sign-in.
+- Manual profiles use the full dashboard key for control and reporting. Router changes require a fresh reading on the same connection. A failed write is never replayed on another route. On first launch, select Home Wi-Fi, Tailscale or Cloudflare Tunnel. The form extracts the origin from pasted dashboard links. The transport accepts only origins without paths. Private HTTP connections require trusted Wi-Fi confirmation. The Android manifest allows HTTP because the IP is entered at runtime. Both the scanner and transport enforce the private address rule.
+- See [Cloudflare Tunnel sign-in](ACCESS.md) for the browser callback and [remote access](../docs/remote-access.md) for Tailscale setup. Advanced configuration opens the matching page in a browser with its own sign-in.
 - Open a device to inspect its activity or drag across a chart to inspect a reading. Gaps represent missing measurements.
 
 ## Preview builds

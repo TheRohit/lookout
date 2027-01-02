@@ -170,11 +170,11 @@ export default function Networks() {
               })}
             </Section>
             {current.cloudflare && (
-              <Section title="Protected tunnel">
+              <Section title={option.cloudflare.title}>
                 <BrowserSignIn origin={current.cloudflare} />
                 <Line />
                 <Action
-                  title="Sign out of tunnel"
+                  title="Sign out of this tunnel"
                   press={() =>
                     signOut(current.cloudflare!)
                       .then(() => source.session?.refresh())

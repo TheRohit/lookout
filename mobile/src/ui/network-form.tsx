@@ -24,12 +24,12 @@ const guide = {
     'Local IP — For HTTP, enter a private IP such as 192.168.1.1. Lookout uses port 8080 unless you specify another port.',
   ],
   tailscale: [
-    'On the dashboard, open Settings → Access & security → Remote access. Set up the private VPN with Dashboard enabled.',
-    'Install the VPN app on this device, sign in to the same network and turn it on.',
+    'On the dashboard, open Settings → Access & security → Remote access. Set up Tailscale with Dashboard enabled.',
+    'Install Tailscale on this device, sign in to the same network and connect.',
     'Paste the dashboard address ending in .ts.net below.',
   ],
   cloudflare: [
-    'In the tunnel dashboard, go to Zero Trust → Access controls → Applications. Edit the application that protects your whole dashboard hostname.',
+    'In the Cloudflare dashboard, go to Zero Trust → Access controls → Applications. Edit the application that protects your whole dashboard hostname.',
     'In Advanced settings, enable Managed OAuth and dynamic client registration. Allow this return address and save.',
     'Paste the protected hostname below. Use your dashboard access key here. Keep the tunnel token on the router.',
   ],
