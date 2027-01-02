@@ -1,12 +1,127 @@
 import { Meter } from '@/ui/meter'
 import { usePaneDimensions } from '@/ui/panes'
 import { groupRadios } from './graph'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Pressable, View } from 'react-native'
-import type { Device, NodeInfo, Radio } from '@/model'
+import Svg, { Path } from 'react-native-svg'
+import type { Device, Radio, Snapshot } from '@/model'
+import { DeviceRow } from '@/ui/device-row'
+import { series } from '@/ui/plot'
 import { AppIcon, Fact, Label, Line, number, s, usePalette } from '@/ui/core'
 import { dbm, keepUnits } from '@/ui/measurements'
-import { DeviceRows } from './layout'
+import { recordRetries, retryDistribution } from './wifi-diagnostics'
+
+export function SignalRows({ items, now }: { items: Device[]; now: number }) {
+  return items.map((device, i) => (
+    <Fragment key={device.mac}>
+      {!!i && <Line inset={66} />}
+      <DeviceRow device={device} now={now} signal />
+    </Fragment>
+  ))
+}
+
+const thresholds = [0, 5, 10, 15, 20, 25, 35]
+function BandRetries({
+  distribution: { counts, high, total, band },
+  ts,
+  interval,
+}: {
+  distribution: NonNullable<ReturnType<typeof retryDistribution>>
+  ts: number
+  interval: number
+}) {
+  const p = usePalette()
+  const [previous, remember] = useState(() => ({ ts, counts: [high] }))
+  const trend = recordRetries(previous, ts, interval, high)
+  useEffect(() => {
+    if (trend !== previous) remember(trend)
+  }, [trend, previous])
+  const peak = Math.max(...counts)
+  const recent = trend.counts
+  const summary = counts
+    .map(
+      (n, i) =>
+        n +
+        (i === 6 ? ' at 35% or more' : ' from ' + thresholds[i] + '% to under ' + thresholds[i + 1] + '%'),
+    )
+    .join(', ')
+  return (
+    <>
+      <Line inset={0} />
+      <View style={[s.inset, { gap: 8 }]}>
+        <Label style={{ fontWeight: '500' }}>Wi-Fi retries on {band} GHz</Label>
+        <View style={[s.row, { gap: 8 }]}>
+          <Label muted style={{ flex: 1 }}>
+            {high} of {total} {total === 1 ? 'device' : 'devices'} at 10% or more
+          </Label>
+          {recent.length > 2 && Math.max(...recent) !== Math.min(...recent) && (
+            <View
+              accessible
+              style={{ width: 96, alignItems: 'center' }}
+              accessibilityRole="image"
+              accessibilityLabel={
+                'Devices at 10% or more over the last ' +
+                recent.length +
+                ' readings, lowest ' +
+                Math.min(...recent) +
+                ', highest ' +
+                Math.max(...recent) +
+                ', latest ' +
+                recent.at(-1)
+              }
+            >
+              <Svg width={88} height={40}>
+                <Path
+                  d={series(recent, recent.length, 88, Math.max(total, ...recent), 40).line}
+                  fill="none"
+                  stroke={p.plot}
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+              </Svg>
+              <Label muted style={{ fontSize: 12, lineHeight: 16, textAlign: 'center' }}>
+                {recent.length} readings
+              </Label>
+            </View>
+          )}
+        </View>
+        <View
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={'Devices by Wi-Fi retry percentage, ' + summary}
+          style={{ flexDirection: 'row', gap: 3 }}
+        >
+          {counts.map((n, i) => (
+            <View key={i} style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+              {!!n && (
+                <Label muted style={{ fontSize: 13, lineHeight: 17 }}>
+                  {n}
+                </Label>
+              )}
+              <View
+                style={{
+                  width: '90%',
+                  height: n ? Math.max(2, (28 * n) / peak) : 1,
+                  backgroundColor: !n ? p.rule : i >= 2 ? p.amber : p.plot,
+                }}
+              />
+              <Label
+                muted
+                adjustsFontSizeToFit
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={{ fontSize: 12, lineHeight: 16 }}
+              >
+                {i === 0 ? '<5%' : thresholds[i] + '%'}
+                {i === 6 ? '+' : ''}
+              </Label>
+            </View>
+          ))}
+        </View>
+      </View>
+    </>
+  )
+}
 
 function RadioRow({
   radio: r,
@@ -26,7 +141,7 @@ function RadioRow({
   const p = usePalette()
   const { width, fontScale } = usePaneDimensions()
   const stack = (Math.min(width, 760) - 66) / fontScale < 268
-  const usage = r.busyPercent != null && r.busyPercent <= 100 ? r.busyPercent : null
+  const usage = r.busyPercent != null && r.busyPercent >= 0 && r.busyPercent <= 100 ? r.busyPercent : null
   const busy = usage != null && usage >= 70
   const band = r.band && keepUnits(r.band + ' GHz')
   const channel = r.channel ? 'Ch ' + r.channel : null
@@ -107,7 +222,7 @@ function RadioRow({
               }
             />
           ))}
-          <DeviceRows now={now} items={clients} signal />
+          <SignalRows now={now} items={clients} />
         </>
       )}
     </>
@@ -116,15 +231,16 @@ function RadioRow({
 
 export function RadioUsage({
   radios,
-  nodes,
+  data: { nodes, ts: now, intervalSeconds, wifiRetries },
   clients,
-  now,
+  live,
 }: {
   radios: Radio[]
-  nodes: NodeInfo[]
+  data: Snapshot
   clients: Device[]
-  now: number
+  live: boolean
 }) {
+  const distribution = live ? retryDistribution(radios, wifiRetries) : null
   const [expanded, expand] = useState<string>()
   const groups = groupRadios(radios, clients)
   return (
@@ -155,6 +271,14 @@ export function RadioUsage({
           </Fragment>
         )
       })}
+      {distribution && (
+        <BandRetries
+          key={distribution.band}
+          distribution={distribution}
+          ts={now}
+          interval={intervalSeconds}
+        />
+      )}
     </>
   )
 }

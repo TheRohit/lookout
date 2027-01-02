@@ -5,7 +5,12 @@ import { isAvailableAsync, shareAsync } from 'expo-sharing'
 import { useLibrary } from '@/connection/provider'
 import { AppIcon, Label, s, touch } from '@/ui/core'
 
-export function ShareCsv({ name, content, label }: { name: string; content: () => string; label: string }) {
+type ShareProps = { name: string; content: () => string; label: string }
+export function ShareCsv(props: ShareProps) {
+  return <ShareReport {...props} format="csv" />
+}
+
+export function ShareReport({ name, content, label, format }: ShareProps & { format: 'csv' | 'json' }) {
   const { source } = useLibrary()
   const busy = useRef(false)
   const active = useRef<typeof source | null>(null)
@@ -36,12 +41,12 @@ export function ShareCsv({ name, content, label }: { name: string; content: () =
     try {
       if (!(await isAvailableAsync())) throw Error('Unavailable')
       if (!current()) return
-      file = new File(Paths.cache, 'lookout-' + name + '-' + Date.now() + '.csv')
+      file = new File(Paths.cache, 'lookout-' + name + '-' + Date.now() + '.' + format)
       await file.write(content())
       if (!current()) return
       await shareAsync(file.uri, {
-        mimeType: 'text/csv',
-        UTI: 'public.comma-separated-values-text',
+        mimeType: format === 'json' ? 'application/json' : 'text/csv',
+        UTI: format === 'json' ? 'public.json' : 'public.comma-separated-values-text',
         dialogTitle: label,
       })
     } catch {
@@ -71,7 +76,7 @@ export function ShareCsv({ name, content, label }: { name: string; content: () =
       style={({ pressed }) => [s.row, { minHeight: touch, gap: 6, opacity: pressed || sharing ? 0.5 : 1 }]}
     >
       <AppIcon name={{ ios: 'square.and.arrow.up', android: 'share' }} size={18} />
-      <Label style={{ fontSize: 15, fontWeight: '500' }}>CSV</Label>
+      <Label style={{ fontSize: 15, fontWeight: '500' }}>{format.toUpperCase()}</Label>
     </Pressable>
   )
 }

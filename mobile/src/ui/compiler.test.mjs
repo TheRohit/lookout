@@ -136,7 +136,21 @@ test('release tabs and feeds render before and after the first router snapshot',
   for (platform of ['ios', 'android']) {
     // Exercise the real editor hook before a snapshot exists and the
     // embedded detail view when a tablet has a selected device.
-    modules['@/ui/device-detail'] = compile('ui/device-detail.tsx')
+    const children = ({ children }) => children
+    const tabbed = compile('ui/tabbed-page.tsx', {
+      'react-native-screens/experimental': { SafeAreaView: children },
+      './panes': { usePaneDimensions: views.useWindowDimensions },
+      './connection-state': { Page: children },
+      './page-swipe': await import('./page-swipe.ts'),
+    })
+    modules['@/ui/device-detail'] = compile('ui/device-detail.tsx', { './tabbed-page': tabbed })
+    modules['@/ui/tabbed-page'] = tabbed
+    await t.test(platform + ' mounts only the initial device section', () => {
+      const tabs = { Overview: 'live speeds', Activity: 'device history', Controls: 'block internet' }
+      const initial = renderToStaticMarkup(createElement(tabbed.TabbedPage, { label: 'Device sections', tabs }))
+      assert.match(initial, /live speeds/)
+      assert.doesNotMatch(initial, /device history|block internet/)
+    })
     await t.test(platform + ' explicit list requests and connection returns', () => {
       const actions = []
       const router = {
@@ -165,10 +179,12 @@ test('release tabs and feeds render before and after the first router snapshot',
       assert.deepEqual(actions.slice(2), [['back'], ['dismissAll'], ['dismissAll'], ['dismissAll']])
     })
 
-    await t.test(platform + ' network tools appear once and stay out of Settings', () => {
+    await t.test(platform + ' More separates phone preferences from router administration', () => {
       const children = ({ children }) => children
       const links = []
+      let query = ''
       const overrides = {
+        react: { ...require('react'), useState: (initial) => [initial === '' ? query : initial, Empty] },
         '@/ui/core': {
           ...views,
           Surface: children,
@@ -189,22 +205,105 @@ test('release tabs and feeds render before and after the first router snapshot',
           },
         },
         '@/admin/controls': { ...views, Row: ({ title }) => title, Permission: Empty },
-        '@/ui/app-updates': { AppUpdates: () => 'App updates' },
+        '@/ui/appearance': { AppearanceSetting: () => 'Appearance' },
+        '@/ui/app-updates': { AppUpdates: () => 'App updates', appUpdatesEnabled: true },
+        '@/admin/history-storage': { HistoryStorage: () => 'Local history' },
       }
       const More = compile('app/(tabs)/more/index.tsx', overrides).default
       const Settings = compile('app/settings.tsx', overrides).default
+      const History = compile('app/history-storage.tsx', overrides).default
+      function renderMore() {
+        links.length = 0
+        const markup = renderToStaticMarkup(createElement(More))
+        assert.equal(markup.match(/Appearance/g)?.length, 1)
+        assert.equal(markup.match(/App updates/g)?.length, 1)
+        assert.equal(new Set(links).size, links.length)
+      }
       snapshot = undefined
-      assert.match(renderToStaticMarkup(createElement(More)), /App updates/)
+      renderMore()
       assert.deepEqual(links, [])
       snapshot = sample
-      renderToStaticMarkup(createElement(More))
-      assert.equal(new Set(links).size, links.length)
-      for (const link of ['/vpn', '/diagnostics', '/remote', '/protection', '/sync'])
-        assert.ok(links.includes(link))
+      renderMore()
+      const adminLinks = ['/settings', '/history-storage', '/update']
+      for (const link of [...adminLinks, '/vpn', '/diagnostics', '/remote', '/protection', '/sync'])
+        assert.ok(links.includes(link), link)
       for (const link of ['/locations', '/activity', '/history']) assert.ok(!links.includes(link))
       const settings = renderToStaticMarkup(createElement(Settings))
+      const history = renderToStaticMarkup(createElement(History))
+      assert.doesNotMatch(settings, /Appearance|App updates|Local history/)
       assert.doesNotMatch(settings, /Ad blocking|Remote access|Cloud sync|Diagnostics/)
-      assert.match(settings, /App updates/)
+      assert.match(history, /Local history/)
+      assert.doesNotMatch(history, /Appearance|App updates|Edit network/)
+      function search(text) {
+        query = text
+        links.length = 0
+        const markup = renderToStaticMarkup(createElement(More))
+        query = ''
+        return markup
+      }
+      for (const label of ['Automatic update checks', 'Router settings']) {
+        search(label)
+        assert.deepEqual(links, ['/settings'])
+      }
+      search('DNS')
+      assert.ok(links.includes('/settings') && !links.includes('/history-storage'))
+      assert.match(search('updates'), /App updates/)
+      assert.deepEqual(links, ['/update'])
+      const original = library.current
+      try {
+        for (const credentials of [{ paired: true }, { pairedKeys: {} }]) {
+          library.current = { ...original, ...credentials }
+          renderMore()
+          assert.ok(!links.includes('/update'))
+          assert.ok(links.includes('/history-storage'))
+          assert.match(search('updates'), /App updates/)
+          assert.ok(!links.includes('/update'))
+        }
+      } finally {
+        library.current = original
+      }
+    })
+
+    await t.test(platform + ' app update action shows the phone version and uses the platform channel', async () => {
+      const { expo } = require('../../app.json')
+      const requests = []
+      const alerts = []
+      let row, updates = {}
+      const { AppUpdates } = compile('ui/app-updates.tsx', {
+        'react-native': { Platform: { OS: platform }, Alert: { alert: (message) => alerts.push(message) } },
+        'expo/fetch': {
+          fetch: async (url) => {
+            requests.push(url)
+            return { ok: true, text: async () => expo.version }
+          },
+        },
+        'expo-updates': {
+          isEnabled: true,
+          useUpdates: () => updates,
+          checkForUpdateAsync: async () => ({ isAvailable: false }),
+        },
+        './app-version': await import('./app-version.ts'),
+        '../../app.json': { expo },
+        '@/admin/controls': {
+          Row: (props) => {
+            row = props
+            return null
+          },
+        },
+      })
+      renderToStaticMarkup(createElement(AppUpdates))
+      assert.equal(row.value, expo.version)
+      assert.equal(row.title, 'App updates')
+      assert.deepEqual(requests, [])
+      await row.onPress()
+      assert.deepEqual(requests, [expo.updates.url + '/latest/' + platform])
+      assert.deepEqual(alerts, ['The mobile app is up to date.'])
+      updates = { isDownloading: true }
+      renderToStaticMarkup(createElement(AppUpdates))
+      assert.ok(row.disabled)
+      updates = { isUpdatePending: true }
+      renderToStaticMarkup(createElement(AppUpdates))
+      assert.match(row.detail, /reopen Lookout/)
     })
 
     await t.test(platform + ' welcome and direct connection sheets', () => {

@@ -2,6 +2,8 @@ import { parseVpnDetails, type VpnDetails } from '../admin/vpn-command.ts'
 import { parseAdmin, type AdminState } from '../admin/state.ts'
 import { demoDocument } from './demo.ts'
 import { classify, deviceTypes } from './web-identity.js'
+import { parsePeers } from '../network/peers.ts'
+import { dnsSummary, forwardRules, retryHistogram, usingNow } from './device-usage.ts'
 
 // State v2 uses Unix seconds, rates in bits/s, and compressed history in Mbps.
 // Keep missing readings distinct from an observed zero, including chart gaps.
@@ -39,6 +41,14 @@ export interface Device {
   band: string | null
   channel: Sample
   signalDbm: Sample
+  retryPct?: Sample
+  txMbps?: Sample
+  rxMbps?: Sample
+  using?: ReturnType<typeof usingNow>
+  dns?: ReturnType<typeof dnsSummary>
+  forwards?: string[]
+  signalHistory?: unknown[]
+  activityHistory?: unknown[]
   node: string | null
   radio: string | null
   latencyMs: Sample
@@ -124,6 +134,9 @@ export interface Performance {
   disks: { path: string; used: number; total: number }[]
 }
 export interface Snapshot {
+  neighbors?: ReturnType<typeof parsePeers>
+  canCapture?: boolean
+  wifiRetries?: Record<string, number[]>
   admin: AdminState
   flows: Flow[]
   flowSupport: boolean
@@ -284,6 +297,14 @@ function devicesOf(
   roaming: Snapshot['roaming'],
   since: Sample,
   now: number,
+  visible: {
+    flows: boolean
+    measured: boolean
+    logging: boolean
+    domains: boolean
+    blocked: boolean
+    retries: boolean
+  },
 ): Device[] {
   const devices: Device[] = []
   const myMac = text(you.mac)?.toLowerCase()
@@ -308,15 +329,15 @@ function devicesOf(
       md = fields(d.mdns)
     const link = online && !k.held && (k.type === 'wired' || k.type === 'wifi') ? k.type : 'unknown'
     const wifi = link === 'wifi'
-    const apps =
-      online && !d.private
-        ? list(fields(d.using).apps).filter(
-            (app): app is [string, ...unknown[]] => Array.isArray(app) && !!text(app[0]),
-          )
-        : []
+    const live = online && !d.private
+    const using = live && visible.flows ? fields(d.using) : null
+    const apps = using
+      ? list(using.apps).filter((app): app is [string, ...unknown[]] => Array.isArray(app) && !!text(app[0]))
+      : []
     const via = text(fields(d.vpn).via)
     const fallback = fields(d.vpn).down
-    const measured = online && !!text(d.rate_src) && !(k.held && d.rate_src === 'ap')
+    const measured = live && !!text(d.rate_src) && !(k.held && d.rate_src === 'ap')
+    const retry = wifi && (visible.retries || text(k.node)) && live ? positive(k.retry_pct) : null
     // Only pass normalized local evidence. Private rows skip even MAC-based recognition.
     const identity = d.private
       ? null
@@ -343,7 +364,15 @@ function devicesOf(
       customName,
       automaticName,
       customType: !d.private && type && Object.hasOwn(deviceTypes, type) ? type : null,
-      connections: online && !d.private ? list(d.flows) : [],
+      connections: using ? list(d.flows) : [],
+      using: using ? usingNow(using, visible.measured) : undefined,
+      dns: live && visible.logging ? dnsSummary(fields(d.dns), visible.domains, visible.blocked) : undefined,
+      forwards: d.private ? [] : forwardRules(d.fwd),
+      signalHistory: live && wifi ? list(d.sig_hist) : [],
+      activityHistory: live ? list(d.act) : [],
+      retryPct: retry != null && retry <= 100 ? retry : null,
+      txMbps: wifi && live ? mbps(k.tx_rate_bps) : null,
+      rxMbps: wifi && live ? mbps(k.rx_rate_bps) : null,
       ip,
       glyph: identity?.ic ?? 'unknown',
       brand: identity?.brand ?? null,
@@ -516,10 +545,18 @@ export function parseState(input: unknown): Snapshot {
   const nodes = nodesOf(raw.nodes)
   const roaming: Snapshot['roaming'] = []
   const since = positive(fields(raw.roaming).since)
-  const devices = devicesOf(raw.devices, true, you, tunnels, roaming, since, ts)
-  devices.sort((a, b) => activity(b) - activity(a))
   const flowSupport = !ap && enabled('flows')
-  const offline = devicesOf(raw.offline, false, you, tunnels, roaming, since, ts)
+  const visible = {
+    flows: flowSupport,
+    measured: flowSupport && enabled('flow_bytes'),
+    logging,
+    domains: fields(raw.features).per_device_domains !== false,
+    blocked: enabled('dns_blocked'),
+    retries: enabled('wifi_retries'),
+  }
+  const devices = devicesOf(raw.devices, true, you, tunnels, roaming, since, ts, visible)
+  devices.sort((a, b) => activity(b) - activity(a))
+  const offline = devicesOf(raw.offline, false, you, tunnels, roaming, since, ts, visible)
   const sync = fields(raw.sync)
   const cloudHistory =
     enabled('sync') &&
@@ -531,6 +568,9 @@ export function parseState(input: unknown): Snapshot {
   return {
     ts,
     cloudHistory,
+    neighbors: parsePeers(raw),
+    canCapture: fields(caps.capture).ok === true,
+    wifiRetries: visible.retries ? retryHistogram(fields(fields(raw.wifi_health).retry_hist)) : {},
     intervalSeconds,
     router: {
       name:
@@ -566,7 +606,7 @@ export function parseState(input: unknown): Snapshot {
     admin: parseAdmin(raw),
     flows: flowSupport ? liveFlows(raw.feed, enabled('flow_bytes'), [...devices, ...offline]) : [],
     flowSupport,
-    flowBytes: flowSupport && enabled('flow_bytes'),
+    flowBytes: visible.measured,
     savedDays: list(raw.days).filter(
       (day): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day),
     ),

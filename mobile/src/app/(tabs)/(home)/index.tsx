@@ -7,8 +7,63 @@ import { router } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
 import { bytes, Empty, Label, Line, s, Section, AppIcon, usePalette, touch } from '@/ui/core'
+import type { Snapshot } from '@/model'
+import { busiestRadio, routerHealth } from '@/network/wifi-diagnostics'
+import { Destination } from '@/ui/destination'
 import { DeviceRow } from '@/ui/device-row'
 import { Overview, Ranked } from '@/ui/summary'
+
+function NetworkSummary({ data: d }: { data: Snapshot }) {
+  const busiest = busiestRadio(d.radios)
+  const health = routerHealth(d)
+  const count = d.radios.length
+  if (!count && !health && d.queries == null) return null
+  const radio =
+    busiest && busiest.busyPercent != null
+      ? [busiest.band && busiest.band + ' GHz', Math.round(busiest.busyPercent) + '% busy']
+          .filter(Boolean)
+          .join(' · ')
+      : count + (count === 1 ? ' radio' : ' radios')
+  return (
+    <Section title="Network">
+      {!!count && (
+        <Destination
+          title={busiest && count > 1 ? 'Busiest radio' : 'Wi-Fi'}
+          detail={radio}
+          icon={{ ios: 'wifi', android: 'wifi' }}
+          press={() =>
+            router.navigate({
+              pathname: '/wifi',
+              params: { weak: '0', band: busiest?.band ?? '5', focusId: String(Date.now()) },
+            })
+          }
+        />
+      )}
+      {!!health && (
+        <>
+          {!!count && <Line inset={54} />}
+          <Destination
+            title="Router health"
+            detail={health}
+            icon={{ ios: 'cpu', android: 'memory' }}
+            href="/performance"
+          />
+        </>
+      )}
+      {d.queries != null && (
+        <>
+          {(!!count || !!health) && <Line inset={54} />}
+          <Destination
+            title="DNS today"
+            detail={d.queries.toLocaleString() + (d.queries === 1 ? ' lookup' : ' lookups')}
+            icon={{ ios: 'globe', android: 'public' }}
+            href="/insights"
+          />
+        </>
+      )}
+    </Section>
+  )
+}
 
 export default function Home() {
   const { current } = useLibrary()
@@ -63,6 +118,7 @@ export default function Home() {
           }
           second={
             <>
+              <NetworkSummary data={d} />
               {!!d.appBytes.length && (
                 <Section title="Top apps today">
                   <Ranked

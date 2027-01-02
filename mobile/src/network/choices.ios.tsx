@@ -23,7 +23,7 @@ export function Choices({
   const menu = preferMenu || widthPerSegment * labels.length > Math.min(width, 760) - 64
   const options = labels.includes(value) ? labels : [...labels, value]
   return (
-    <Host matchContents={menu ? true : { vertical: true }}>
+    <Host style={menu ? undefined : { width: '100%' }} matchContents={menu ? true : { vertical: true }}>
       <Picker
         label={label}
         selection={value}

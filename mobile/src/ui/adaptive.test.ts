@@ -1,14 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  androidDeviceStop,
-  canSplit,
-  columnWidth,
-  pageInset,
-  columnGap,
-  showRail,
-  sheetStops,
-} from './adaptive.ts'
+import { canSplit, columnWidth, pageInset, columnGap, showRail, sheetStops } from './adaptive.ts'
 
 test('window chrome and content adapt independently, with room for large text', () => {
   assert.equal(showRail(900, 410, 1), false)
@@ -27,20 +19,10 @@ test('window chrome and content adapt independently, with room for large text', 
   assert.equal(canSplit(1024, 1.5), false)
 })
 
-test('short windows and large type use one full-height device stop', () => {
+test('device details open at one full-height stop', () => {
   assert.deepEqual(sheetStops(1), [1])
   assert.deepEqual(sheetStops(undefined), [1])
   assert.deepEqual(sheetStops(0.68), [0.68, 1])
-})
-
-test('Android detail keeps the overview above the navigation inset on tall phones', () => {
-  for (const height of [740, 915, 980]) {
-    for (const inset of [24, 48]) {
-      assert.equal(Math.round(androidDeviceStop(height, 1, inset) * height) - inset, 434)
-    }
-  }
-  assert.deepEqual(sheetStops(androidDeviceStop(680, 1, 24)), [1])
-  assert.deepEqual(sheetStops(androidDeviceStop(915, 1.3, 24)), [1])
 })
 
 test('a tablet chart cannot displace the neighboring pane after rotation', () => {

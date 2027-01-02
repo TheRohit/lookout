@@ -3527,3 +3527,40 @@ checks for compatible signed updates on launch. The worker in `mobile/ota/`
 serves content-addressed files and a signed manifest per native runtime from a
 private bucket. The signing key stays outside the site, worker and repo. See
 `mobile/RELEASE.md` for distribution, version changes and recovery.
+
+### Mobile diagnostic data
+
+Device details open at full height. The section selector stays above independent
+scroll views in device details, Performance and phone-sized daily reports.
+`TabbedPage` mounts a section on first visit and retains it until the screen closes.
+Only the active section accepts taps, accessibility focus and scroll-to-top.
+Charts and the date strip reserve horizontal gestures for scrubbing and scrolling.
+Wide daily reports keep the date chart and device list side by side.
+
+More keeps Appearance and App updates independent of the router snapshot. The
+app update row is only available when the build supports updates. Router settings,
+History and storage and Router updates open directly from Administration. Paired
+connections cannot open Router updates through the list, search or a direct link.
+
+The root stack and each tab stack set the header background to `p.bg` and disable
+the header shadow. Otherwise Android uses the card color above the page. Modals
+with a sheet background use `p.sheet` for their visible Android headers.
+Keep the Android menu button outside the native popup host so it follows the
+screen’s normal focus order. Draw one line under the tab row and overlay the
+selected segment so press feedback cannot change the line’s thickness.
+
+The phone separates active app and site connections from recent DNS lookups. Rates
+are matched by name and kind. Private rows omit these details. Wi-Fi retry buckets
+count devices, while the trend uses a bounded window of observations. Access point
+clients can supply retry readings even when the main router cannot.
+
+Daily device transfers come from the selected day on demand. CSV shares exclude
+unknown and private clients. The period JSON export includes network totals,
+checks and outages only. The country override is local to each saved profile.
+The appearance preference applies across profiles on the device.
+
+Packet capture uses the existing administrator action and a separate bounded
+binary read for the same device. A change of route, address or privacy state
+invalidates the download. Access point discovery never sends credentials to a
+discovered URL. The external DNS login requires a secure dashboard connection.
+Local history erasure suspends state polling while the router rebuilds its state.

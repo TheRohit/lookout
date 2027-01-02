@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, View } from 'react-native'
 import { useIsFocused } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
-import { parseUpdate, type UpdateReport } from '@/admin/reports'
+import { demo } from '@/connection/profiles'
+import { demoUpdate, parseUpdate, type UpdateReport } from '@/admin/reports'
 import { updateProgress, type Watch } from '@/admin/update-watch'
 import { isUnconfirmed } from '@/transport/admin'
 import { Close } from '@/onboarding/close'
@@ -29,7 +30,9 @@ function UpdateDetails() {
   const { snapshot, via, stale, error, refreshing } = useReading()
   const focused = useIsFocused()
   const ready = focused && !!snapshot && !stale && !error && !refreshing
-  const [data, setData] = useState<UpdateReport>()
+  const [data, setData] = useState<UpdateReport | undefined>(() =>
+    current === demo ? demoUpdate() : undefined,
+  )
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<'check' | 'install'>()
   const [revision, setRevision] = useState(0)
@@ -158,10 +161,11 @@ function UpdateDetails() {
           {message || data.reason || failure}
         </Label>
       )}
-      {!progress && ready && data.canInstall && target && (
+      {!progress && ready && session && data.canInstall && target && (
         <Primary title="Install update" press={() => confirm(target)} />
       )}
-      {!progress && ready && data.canCheck && (
+      {current === demo && <Label muted>Update checks are unavailable on the demo network.</Label>}
+      {!progress && ready && session && data.canCheck && (
         <Primary secondary title="Check now" press={() => void run()} />
       )}
       {!progress && target && data.notes.length > 0 && (

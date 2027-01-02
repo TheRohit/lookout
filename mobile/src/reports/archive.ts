@@ -42,8 +42,8 @@ export function combine(recent: unknown, older: unknown, from: string, end: stri
 function archiveRow(row: unknown, map: boolean) {
   const { geo, rx, tx, p, pn, pl, dev } = obj(row)
   if (map) {
-    const { v, c, o } = obj(geo)
-    return { geo: { v, c, o } }
+    const { v, c, o, ai } = obj(geo)
+    return { geo: { v, c, o, ...(num(ai) != null ? { ai } : {}) } }
   }
   return {
     rx,

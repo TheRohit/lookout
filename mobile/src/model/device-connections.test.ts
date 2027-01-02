@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseState } from './index.ts'
+import { demoState, parseState } from './index.ts'
 import { savedConnections, openConnections, filterConnections } from './device-connections.ts'
 
 const mac = '02:00:5e:00:00:01'
@@ -57,4 +57,15 @@ test('saved samples are scoped by MAC and shown newest first, with malformed row
     ['203.0.113.9', 'music.test'],
   )
   assert.deepEqual(savedConnections({ dev: [] }, mac), [])
+})
+
+test('demo live connections agree with the apps shown on the device overview', () => {
+  const snapshot = demoState()
+  const active = snapshot.devices.filter((d) => d.using?.active.length)
+  assert.ok(active.length > 0)
+  for (const device of active) {
+    const live = openConnections(device.connections, snapshot.flowBytes)
+    for (const app of device.using!.active)
+      assert.equal(live.filter((row) => row.app === app.name).length, app.open)
+  }
 })

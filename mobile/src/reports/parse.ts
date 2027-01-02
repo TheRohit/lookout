@@ -17,9 +17,19 @@ export function days(raw: unknown, includeDevices = true) {
   return Object.entries(obj(input.days))
     .filter(([k]) => calendarDay(k))
     .map(([date, v]) => {
-      const d = obj(v),
-        samples = Array.isArray(d.p) ? sum(d.pn) : 0,
-        rx = num(d.rx),
+      const d = obj(v)
+      let samples = 0,
+        delay = 0
+      if (Array.isArray(d.p) && Array.isArray(d.pn)) {
+        for (let i = 0; i < 24; i++) {
+          const elapsed = num(d.p[i]),
+            n = num(d.pn[i])
+          if (elapsed == null || elapsed < 0 || n == null || n <= 0) continue
+          samples += n
+          delay += elapsed
+        }
+      }
+      const rx = num(d.rx),
         tx = num(d.tx)
       const devices = Object.entries(includeDevices ? obj(d.dev) : {})
         .map(([id, value]) => {
@@ -35,7 +45,7 @@ export function days(raw: unknown, includeDevices = true) {
         rx,
         tx,
         total: rx != null && tx != null ? rx + tx : null,
-        ms: samples ? sum(d.p) / samples : null,
+        ms: samples ? delay / samples : null,
         devices,
       }
     })

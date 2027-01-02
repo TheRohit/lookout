@@ -2,7 +2,8 @@ import { Fragment, useState } from 'react'
 import { View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { Stack } from 'expo-router'
-import { useReading } from '@/connection/provider'
+import { BlockerConnection } from '@/admin/blocker-connection'
+import { useLibrary, useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
 import { Empty, Label, Line, Section, Surface, AppIcon, clock, s, usePalette, useStacked } from '@/ui/core'
 import { Permission, Row, useAdmin } from '@/admin/controls'
@@ -10,7 +11,8 @@ import Setting from '@/admin/switch'
 import { Editor } from '@/admin/editor'
 
 export default function Protection() {
-  const { snapshot: d } = useReading()
+  const { snapshot: d, via } = useReading()
+  const { current } = useLibrary()
   const p = usePalette(),
     stacked = useStacked()
   const admin = useAdmin()
@@ -147,6 +149,13 @@ export default function Protection() {
             )}
           </Surface>
           <Permission admin={admin} />
+        </>
+      )}
+      {d && via && !d.router.ap && !d.admin.ownsBlocker && !admin.paired && !admin.simulated && (
+        <BlockerConnection key={current?.id + '-' + via} via={via} enabled={admin.enabled} />
+      )}
+      {ad && (
+        <>
           {!!ad.top.length && (
             <Section title="Most blocked today">
               {ad.top.slice(0, 8).map(({ domain, count }, i) => (

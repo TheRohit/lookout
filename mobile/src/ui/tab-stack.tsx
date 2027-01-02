@@ -1,6 +1,6 @@
 import { PaneLayout } from './panes'
 import { Stack } from 'expo-router/stack'
-import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Platform, useColorScheme, StyleSheet, View, useWindowDimensions } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { usePalette } from './core'
 
@@ -34,9 +34,10 @@ export default function TabStack() {
     <PaneLayout>
       <Stack
         screenOptions={{
+          statusBarStyle: useColorScheme() === 'dark' ? 'light' : 'dark',
           // Keep large titles on the canvas and shield the collapsed toolbar
           // from text and artwork as they scroll underneath it.
-          headerStyle: Platform.OS === 'ios' ? { backgroundColor: p.bg } : undefined,
+          headerStyle: { backgroundColor: p.bg },
           headerLargeStyle: { backgroundColor: 'transparent' },
           scrollEdgeEffects: { top: 'soft', bottom: 'soft' },
           headerShadowVisible: false,

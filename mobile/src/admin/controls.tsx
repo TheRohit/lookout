@@ -15,6 +15,7 @@ type Proposal = {
   confirm: string
   success: string
   destructive?: boolean
+  onStart?: () => void
   onSuccess?: (result: unknown) => void
 }
 export function useAdmin() {
@@ -37,6 +38,8 @@ export function useAdmin() {
       try {
         if (simulated) source.applyDemo((previous) => editDemo(previous, proposal.command))
         else if (source.session) {
+          if (source.get().via !== reading.via) throw Error('The connection changed. Review this action again.')
+          proposal.onStart?.()
           const result = await source.session.command(proposal.command)
           proposal.onSuccess?.(result)
         } else throw new Error('Reconnect to the router before making changes.')
@@ -133,7 +136,15 @@ export function Row({ title, detail, icon, onPress, disabled = false, danger, va
         { minHeight: 52, backgroundColor: pressed ? p.press : undefined },
       ]}
     >
-      {icon && <AppIcon name={icon} color={color} size={21} />}
+      {icon && (
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{ width: 26, alignItems: 'center' }}
+        >
+          <AppIcon name={icon} color={color} size={21} />
+        </View>
+      )}
       <View style={{ flex: 1, gap: 4 }}>
         <View style={stacked ? { gap: 4 } : [s.row, { alignItems: 'baseline' }]}>
           <Label style={{ flex: stacked ? undefined : 1, color, fontWeight: '500' }}>{title}</Label>

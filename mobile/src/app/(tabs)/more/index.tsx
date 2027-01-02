@@ -9,7 +9,8 @@ import { Page } from '@/ui/connection-state'
 import { Columns } from '@/ui/panes'
 import { Label, Line, Section, Surface, number, usePalette } from '@/ui/core'
 import { Destination } from '@/ui/destination'
-import { AppUpdates } from '@/ui/app-updates'
+import { AppearanceSetting } from '@/ui/appearance'
+import { AppUpdates, appUpdatesEnabled } from '@/ui/app-updates'
 import { Dashboard } from '@/ui/dashboard'
 
 type Entry = {
@@ -37,17 +38,6 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         icon: { ios: 'point.3.connected.trianglepath.dotted', android: 'hub' },
         keywords: 'device map wired ethernet ports',
       },
-    ],
-  },
-  {
-    title: 'Router',
-    entries: [
-      {
-        title: 'Settings',
-        href: '/settings',
-        icon: { ios: 'gearshape', android: 'settings' },
-        keywords: 'preferences updates software firmware site lists DNS provider monitoring',
-      },
       {
         title: 'Performance',
         href: '/performance',
@@ -60,6 +50,29 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         href: '/diagnostics',
         icon: { ios: 'stethoscope', android: 'monitor_heart' },
         keywords: 'doctor health checks problems troubleshoot',
+      },
+    ],
+  },
+  {
+    title: 'Administration',
+    entries: [
+      {
+        title: 'Router settings',
+        href: '/settings',
+        icon: { ios: 'gearshape', android: 'settings' },
+        keywords: 'preferences DNS provider monitoring firmware automatic update checks edit network',
+      },
+      {
+        title: 'History and storage',
+        href: '/history-storage',
+        icon: { ios: 'externaldrive', android: 'storage' },
+        keywords: 'recording site lists erase local retention',
+      },
+      {
+        title: 'Router updates',
+        href: '/update',
+        icon: { ios: 'arrow.down.circle', android: 'system_update_alt' },
+        keywords: 'software install release version Lookout',
       },
     ],
   },
@@ -79,13 +92,13 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         title: 'Destinations',
         href: '/locations',
         icon: { ios: 'globe.europe.africa', android: 'public' },
-        keywords: 'map countries locations geography where data goes',
+        keywords: 'map countries locations geography provider abroad where data goes',
       },
       {
         title: 'Daily usage',
         href: '/history',
         icon: { ios: 'calendar', android: 'calendar_today' },
-        keywords: 'traffic history data transfer latency',
+        keywords: 'traffic history data transfer latency daily device usage raw json csv',
       },
     ],
   },
@@ -97,7 +110,7 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         title: 'Access points',
         href: '/access-points',
         icon: { ios: 'antenna.radiowaves.left.and.right', android: 'wifi_tethering' },
-        keywords: 'wifi mesh ap nodes',
+        keywords: 'wifi mesh ap nodes other lookouts menu peers',
       },
       {
         title: 'Wi-Fi coverage',
@@ -138,7 +151,7 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         title: 'Ad blocking',
         href: '/protection',
         icon: { ios: 'shield.lefthalf.filled', android: 'ad_off' },
-        keywords: 'dns adblock ad blocker protection domains allow deny rules',
+        keywords: 'dns adblock ad blocker protection domains allow deny rules adguard home',
         detail: (d) => {
           const ad = d.admin.protection
           if (!ad) return
@@ -186,25 +199,30 @@ export default function More() {
   const { snapshot, error, stale, via } = useReading()
   const data = error || stale ? undefined : snapshot
   const [input, setInput] = useState('')
-  // Page already offers connection recovery. App updates work without a router.
-  if (!snapshot)
-    return (
-      <Page title="More">
-        <AppUpdates />
-      </Page>
-    )
-  const query = normalize(input)
+  const query = snapshot ? normalize(input) : ''
   const terms = query.split(/\s+/)
   function matches(text: string) {
     const words = normalize(text).split(/\s+/)
     return terms.every((term) => words.some((word) => word.startsWith(term)))
   }
+  const appearance = matches('App appearance theme system light dark')
+  const updates = appUpdatesEnabled && matches('App updates mobile version software check download')
+  const app = (appearance || updates) && (
+    <Section title="App">
+      {appearance && <AppearanceSetting />}
+      {appearance && updates && <Line inset={54} />}
+      {updates && <AppUpdates />}
+    </Section>
+  )
+  // Phone preferences stay available while connecting or recovering a network.
+  if (!snapshot) return <Page title="More">{app}</Page>
+  const available = ({ href }: Entry) =>
+    (href !== '/update' || (!current?.paired && !current?.pairedKeys)) &&
+    (href !== '/roaming' || snapshot.moves != null)
   const results = query
     ? groups.flatMap(({ title, entries }) =>
         entries.filter(
-          (entry) =>
-            (entry.href !== '/roaming' || snapshot?.moves != null) &&
-            matches(title + ' ' + entry.title + ' ' + entry.keywords),
+          (entry) => available(entry) && matches(title + ' ' + entry.title + ' ' + entry.keywords),
         ),
       )
     : []
@@ -212,7 +230,7 @@ export default function More() {
     .filter((group) => !group.searchOnly)
     .map(({ title, entries }) => (
       <Section key={title} title={title}>
-        <Rows entries={entries} data={data} />
+        <Rows entries={entries.filter(available)} data={data} />
       </Section>
     ))
   const dashboard = current &&
@@ -238,19 +256,27 @@ export default function More() {
         onChangeText={(e) => setInput(e.nativeEvent.text)}
         onCancelButtonPress={() => setInput('')}
       />
-      <Page title="More" columns={!query}>
+      {/* Search lives in the native header. Adjusting the list for its keyboard
+          shifts the large title and the first rows under the toolbar on cancel. */}
+      <Page title="More" columns={!query} keyboardInsets={false}>
         {!query ? (
           <Columns
-            first={sections.slice(0, 2)}
+            first={
+              <>
+                {app}
+                {sections[0]}
+              </>
+            }
             second={
               <>
-                {sections.slice(2)}
+                {sections.slice(1)}
                 {dashboard}
               </>
             }
           />
-        ) : results.length || dashboard ? (
+        ) : app || results.length || dashboard ? (
           <>
+            {app}
             {!!results.length && (
               <Surface>
                 <Rows entries={results} data={data} />

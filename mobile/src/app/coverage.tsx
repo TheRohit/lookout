@@ -1,5 +1,5 @@
 import { Meter } from '@/ui/meter'
-import { dbm, signalQuality as quality } from '@/ui/measurements'
+import { dbm, number, signalQuality as quality } from '@/ui/measurements'
 import { useState, useRef, useEffect, type ComponentRef } from 'react'
 import { ActionSheetIOS, Alert, findNodeHandle, Platform, Pressable, TextInput, View } from 'react-native'
 import { useIsFocused } from 'expo-router'
@@ -10,17 +10,41 @@ import Action from '@/ui/action'
 import Primary from '@/ui/primary'
 import { Dashboard } from '@/ui/dashboard'
 import { coverage, median } from '@/reports/parse'
+import { measuredRetries, roomAdvice, roomReport, type Room } from '@/network/wifi-diagnostics'
 import { exampleCoverage } from '@/reports/demo'
 import { useReport } from '@/reports/report'
 
-type Rooms = ReturnType<typeof coverage>['rooms']
+function RoomReadings({ room, names }: { room: Room; names: Map<string, string> }) {
+  const advice = roomAdvice(room.readings)
+  return (
+    <View style={{ flex: 1, gap: 4 }}>
+      <Label style={{ fontWeight: '600' }}>{room.name}</Label>
+      {!room.readings.length && <Label muted>Not measured</Label>}
+      {room.readings.map((v) => (
+        <Label muted key={v.band}>
+          {[
+            v.band + ' GHz',
+            v.sig == null ? 'No reading' : dbm(v.sig) + ' · ' + quality(v.sig),
+            v.retryPct != null ? number(v.retryPct) + '% resent' : null,
+            v.node ? names.get(v.node) : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </Label>
+      ))}
+      {!!advice && <Label style={{ fontSize: 15, lineHeight: 21, marginTop: 4 }}>{advice}</Label>}
+    </View>
+  )
+}
+
 export default function Coverage() {
-  const { data, preview, notice, enabled, reload } = useReport('wifi', coverage, exampleCoverage)
+  const { data, preview, notice, enabled, reload } = useReport('wifi', roomReport, exampleCoverage)
   const { source } = useLibrary(),
-    { via } = useReading()
+    { via, snapshot } = useReading()
+  const names = new Map(snapshot?.nodes.map((node) => [node.id, node.name]))
   const [name, edit] = useState(''),
     [progress, setProgress] = useState<number>(),
-    [rooms, update] = useState<Rooms>()
+    [rooms, update] = useState<Room[]>()
   const [last, setLast] = useState<number>()
   const p = usePalette(),
     focused = useIsFocused()
@@ -80,11 +104,7 @@ export default function Coverage() {
         const readings = [...(old?.readings ?? []).filter((r) => r.band !== current.band), reading]
         update([{ name: room, readings }, ...(saved ?? []).filter((r) => r !== old)])
       } else {
-        const packets = (current.txp ?? 0) - (first.txp ?? 0)
-        const rt =
-          packets > 20 && first.txr != null && current.txr != null
-            ? Math.max(0, Math.min(100, Math.round(((current.txr - first.txr) * 1000) / packets) / 10))
-            : null
+        const rt = measuredRetries(first, current)
         await source.session!.command({
           op: 'wifi_save',
           body: { room, ...reading, dev: current.mac, node: current.node || undefined, rt },
@@ -219,15 +239,7 @@ export default function Coverage() {
               <View key={r.name}>
                 {!!i && <Line />}
                 <View style={[s.inset, s.row, { paddingRight: 6 }]}>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Label style={{ fontWeight: '600' }}>{r.name}</Label>
-                    {!r.readings.length && <Label muted>Not measured</Label>}
-                    {r.readings.map((v) => (
-                      <Label muted key={v.band}>
-                        {v.band} GHz · {v.sig == null ? 'No reading' : dbm(v.sig) + ' · ' + quality(v.sig)}
-                      </Label>
-                    ))}
-                  </View>
+                  <RoomReadings room={r} names={names} />
                   {progress == null && enabled && (
                     <Pressable
                       accessibilityRole="button"

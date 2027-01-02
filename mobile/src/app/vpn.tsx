@@ -2,14 +2,16 @@ import { showAllDevices } from '@/ui/navigation'
 import { Destination } from '@/ui/destination'
 import { Permission, useAdmin } from '@/admin/controls'
 import { ConnectionControls } from '@/admin/vpn-connection'
+import { ForwardNotice } from '@/admin/vpn'
 import { fallbackName, vpnKind, vpnStatus, type VpnTunnel } from '@/admin/vpn-command'
 import { Dashboard } from '@/ui/dashboard'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
 import { AppIcon, Empty, Fact, Heading, Label, Line, Surface, bytes, s, usePalette, elapsed } from '@/ui/core'
 import { Rates } from '@/ui/traffic'
-import { DeviceRows, Disclosure } from '@/network/layout'
+import { DeviceRow } from '@/ui/device-row'
+import { Disclosure } from '@/network/layout'
 import { View } from 'react-native'
 
 export default function VPN() {
@@ -83,7 +85,13 @@ export default function VPN() {
                     />
                   )}
                   <Line />
-                  <DeviceRows items={devices} now={d.ts} />
+                  {devices.map((item, i) => (
+                    <Fragment key={item.mac}>
+                      {!!i && <Line inset={66} />}
+                      <DeviceRow device={item} now={d.ts} />
+                      <ForwardNotice item={item} active={t.state !== 'off'} />
+                    </Fragment>
+                  ))}
                   {!devices.length && <Empty>No devices are assigned to this VPN.</Empty>}
                   <ConnectionControls data={d} tunnel={t} assigned={devices.length} admin={admin} />
                 </Disclosure>

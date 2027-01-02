@@ -32,6 +32,7 @@ The Mobile workflow checks both bundles, tests and artwork on mobile PRs. A manu
 For a reproducible review, use `python3 dev/mock.py 8765 --showcase` and the mock key on an isolated test network. Use the host address available to the device. Android emulators with host networking can reach the host at `10.0.2.2:8765`. The app still requires a trusted Wi-Fi connection for HTTP. Never include a saved address, pairing code or real traffic in review captures.
 
 1. Check both appearances on phone and tablet. Compare the five tabs before and after a window resize. In Devices, select a row and let rates reorder. The selected device should stay the same.
+   Open a device and switch between Overview, Activity and Controls. Verify the expanded connection details and scroll position survive a round trip. Swipe across the chart and the daily date strip to check their own gestures. Verify tab selection and back navigation in Performance and Daily usage. Check Appearance and App updates in More with and without a router reading. Open Router settings and History and storage directly from More and return to the list.
 2. Check that two radios on the same band list their own clients. Filter and sort devices, inspect connections, pause the list, search and switch to a saved day where available.
 3. Edit a test device. Choose a picture and return through any Wi-Fi confirmation. Cancel first, then confirm a change. Verify that private devices allow only naming and paired profiles have no editor.
 4. Open **Daily usage and reliability** and **Destinations**. Check long ranges, gaps and CSV sharing. Verify that older records load only on demand. Switch networks and check that the old report disappears.
@@ -41,7 +42,7 @@ For a reproducible review, use `python3 dev/mock.py 8765 --showcase` and the moc
 
 ## Dashboard artwork
 
-The phone uses the dashboard’s device classifier, manufacturer marks, app tiles, navigation artwork and sync destination logos. Custom pictures load once per active administrative connection. Built-in artwork stays local.
+The phone uses the dashboard’s device classifier, manufacturer marks, app tiles, navigation artwork and sync destination logos. Visible device rows share one custom-picture request per administrative connection and refresh about once a minute. A route change discards the cache. Built-in artwork stays local.
 
 After changing the dashboard’s identity rules or artwork, run `node scripts/sync-identity.mjs` and `node scripts/sync-icons.mjs --tabs` here. The optional `--tabs` step rasterizes the native tab templates at three scales using the docs site’s installed image library. Commit the generated files with the source changes. Check for drift with `node scripts/sync-identity.mjs --check` and `node scripts/sync-icons.mjs --check`.
 
@@ -51,7 +52,7 @@ Run `npm run check`, `npm test`, `npm run test:router` and `npx expo-doctor`. Te
 
 On a signed simulator build, save a test network and cold launch with the mock stopped. Check that Devices, Activity and Live connections show a connection notice, then restart the mock and retry without recreating the network. The release compiler test also renders all tabs without a first snapshot.
 
-To test **Settings → Lookout update**, run the mock with `--update=available`. Confirm the target version and verify that one install request survives the simulated restart. Check `--update=failed` and `--update=rolledback` for recovery. Use a paired profile to verify that update actions are unavailable.
+To test **More → Router updates**, run the mock with `--update=available`. Confirm the target version and verify that one install request survives the simulated restart. Check `--update=failed` and `--update=rolledback` for recovery. Use a paired profile to verify that update actions are unavailable.
 
 On a simulator, check small and large screens, both appearances, larger text and reduced transparency. Check keyboard dismissal, search and back navigation. On a phone, test one-time camera pairing, browser return and session expiry, Wi-Fi to mobile data handoff, offline recovery, background suspension and revocation. Use the mock router for screenshots.
 

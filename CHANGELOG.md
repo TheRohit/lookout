@@ -5,9 +5,15 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+- **More** now puts Appearance and App updates first, even when the router is offline. Open Router settings, History and storage, and Router updates directly under Administration.
+
+- **Mobile navigation** groups device details into Overview, Activity and Controls. Switch tabs without losing your place in Performance and daily reports on phones. Android headers now match the page background without a shadow. Keyboard focus on Home moves from internet status to the time range menu. Tab underlines stay even in dark mode.
+
+- **Mobile diagnostics** adds live app and site speeds, device history and logs, packet capture, daily usage exports, Wi-Fi retries, port forwarding warnings and more detail about memory and access points. The app also lets you choose a home country and appearance, check an external DNS blocker and manage local history.
+
 - **Mobile navigation** removes repeated menus, clears old filters when opening the full device list and returns you to the report you opened after adding a dashboard key.
 
-- **Mobile downloads** adds a phone setup page, release packaging and signed over-the-air fixes for compatible builds. Check for a newer mobile version separately from router updates in Settings.
+- **Mobile downloads** adds a phone setup page, release packaging and signed over-the-air fixes for compatible builds. Check for a newer mobile version separately from router updates in More.
 
 - **Protected tunnel setup** can help an account owner enable browser sign-in for a single dashboard in a supported mobile build. The phone asks before requesting setup access and requests its removal after the check. Manual setup remains available.
 

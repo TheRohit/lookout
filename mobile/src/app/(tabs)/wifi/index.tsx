@@ -1,30 +1,50 @@
 import { Columns, useSplit } from '@/ui/panes'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { router, useLocalSearchParams } from 'expo-router'
-import { useReading } from '@/connection/provider'
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router'
+import { useLibrary, useReading } from '@/connection/provider'
 import type { Snapshot } from '@/model'
 import { Page } from '@/ui/connection-state'
 import { AppIcon, Empty, Surface, Label, Line, Section, usePalette, Heading, s, touch } from '@/ui/core'
 import { Destination } from '@/ui/destination'
-import { Choices, DeviceRows } from '@/network/layout'
-import { RadioUsage } from '@/network/radio-usage'
+import { Choices } from '@/network/layout'
+import { RadioUsage, SignalRows } from '@/network/radio-usage'
 import { SpectrumPlot } from '@/network/spectrum-plot'
 import { bandName } from '@/network/spectrum'
 import { weakClients } from '@/network/signal'
 
 export default function Wifi() {
-  const { snapshot } = useReading()
-  const params = useLocalSearchParams<{ weak?: string; focusId?: string }>()
+  const { snapshot, stale, error } = useReading()
+  const { current } = useLibrary()
+  const focused = useIsFocused()
+  const params = useLocalSearchParams<{ weak?: string; focusId?: string; band?: string }>()
   if (!snapshot) return <Page title="Wi-Fi" />
-  return <WifiOverview key={params.focusId} d={snapshot} startWeak={params.weak === '1'} />
+  return (
+    <WifiOverview
+      key={current?.id + ':' + params.focusId}
+      d={snapshot}
+      startWeak={params.weak === '1'}
+      startBand={params.band}
+      live={focused && !stale && !error}
+    />
+  )
 }
 
-function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
+function WifiOverview({
+  d,
+  startWeak,
+  startBand,
+  live,
+}: {
+  d: Snapshot
+  startWeak: boolean
+  startBand?: string
+  live: boolean
+}) {
   const p = usePalette()
   const [weakOnly, showWeak] = useState(startWeak)
   const [selected, filter] = useState('All bands')
-  const [preferred, tune] = useState('5 GHz')
+  const [preferred, tune] = useState(bandName(startBand || '5'))
   const clients = d.devices.filter((device) => device.link === 'wifi')
   const weak = weakClients(clients)
   const filters = ['All bands', ...Array.from(new Set(clients.map((device) => bandName(device.band)))).sort()]
@@ -91,7 +111,7 @@ function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
                 {bands.length > 1 && <Choices labels={bands} value={active} change={tune} />}
                 {!!band && <SpectrumPlot band={band} radios={radios} />}
                 <Surface>
-                  <RadioUsage radios={radios} nodes={d.nodes} clients={clients} now={d.ts} />
+                  <RadioUsage radios={radios} data={d} clients={clients} live={live} />
                   {!d.radios.length && <Empty>This router isn’t reporting Wi-Fi radios.</Empty>}
                 </Surface>
               </View>
@@ -109,7 +129,11 @@ function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
                 </>
               ) : (
                 <>
-                  <Heading title="Signal strength" action="Coverage" press={() => router.navigate('/coverage')} />
+                  <Heading
+                    title="Signal strength"
+                    action="Coverage"
+                    press={() => router.navigate('/coverage')}
+                  />
                   {!!clients.length && (
                     <View style={[s.row, { justifyContent: 'space-between', rowGap: 4, flexWrap: 'wrap' }]}>
                       {!!weak.length ? (
@@ -149,7 +173,7 @@ function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
                 </>
               )}
               <Surface>
-                <DeviceRows items={shown} signal now={d.ts} />
+                <SignalRows items={shown} now={d.ts} />
                 {!shown.length && (
                   <Empty>
                     {!clients.length

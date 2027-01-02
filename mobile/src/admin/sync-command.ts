@@ -321,7 +321,7 @@ export function draftProblem(draft: Draft, view: SyncView, saved?: Destination, 
       return 'Lookout sets that header itself. Choose another one.'
   }
   if (!levelAllowed(draft.level, view, saved, ap))
-    return 'Turn on per-device site lists in Settings to include sites.'
+    return 'Turn on site lists in History and storage to include sites.'
   if (draft.interval < 60 || draft.interval > 86400) return 'Choose a schedule between 1 minute and 24 hours.'
   return null
 }

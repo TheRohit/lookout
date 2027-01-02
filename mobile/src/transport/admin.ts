@@ -1,3 +1,5 @@
+import { settingsWrites, settingsErrors, type SettingsCommand } from '../admin/settings-command.ts'
+import { captureBytes, captureMime } from './capture.ts'
 import { syncWrites, syncErrors, type SyncCommand } from '../admin/sync-command.ts'
 import { vpnWrites, vpnErrors, type VpnCommand } from '../admin/vpn-command.ts'
 import { channelWrites, channelErrors, type ChannelCommand } from '../network/channel-command.ts'
@@ -9,6 +11,7 @@ const reads = [
   'remote_status',
   'channels',
   'device_icons',
+  'pcap',
   'wifi',
   'day',
   'sync',
@@ -24,6 +27,8 @@ export type Query = (typeof reads)[number]
 export type Command =
   | { op: 'remote_connect' | 'remote_disconnect'; body: { kind: 'tailscale' | 'cloudflare' } }
   | { op: 'remote_verify'; body: { kind: 'cloudflare' } }
+  | SettingsCommand
+  | { op: 'capture'; via: Via; body: { mac: string; ip?: string } }
   | ApCommand
   | VpnCommand
   | SyncCommand
@@ -64,6 +69,8 @@ const servicePaths = {
 
 const writes: Record<Command['op'], true> = {
   ...apWrites,
+  ...settingsWrites,
+  capture: true,
   ...vpnWrites,
   ...syncWrites,
   ...channelWrites,
@@ -99,7 +106,10 @@ type Request = {
   redirect: 'manual'
 }
 export type ClientOptions = {
-  fetch: (url: string, init: Request) => Promise<Pick<Response, 'status' | 'headers' | 'json'>>
+  fetch: (
+    url: string,
+    init: Request,
+  ) => Promise<Pick<Response, 'status' | 'headers' | 'json'> & Partial<Pick<Response, 'body'>>>
   getAccessToken?: (origin: string) => Promise<string | null>
 }
 
@@ -159,20 +169,28 @@ export function dashboard(
     if (paired) throw new RequestError(readOnly)
     const origin = current(via)
     if (!origin || signal?.aborted) throw new RequestError(unavailable)
+    if (
+      command?.op === 'adguard_connection' &&
+      command.body.action === 'connect' &&
+      (via !== command.via || !origin.startsWith('https://'))
+    )
+      throw new RequestError('Use an HTTPS dashboard and check the connection again.')
+    if (command?.op === 'capture' && command.via !== via) throw new RequestError(unavailable)
+    const binary = !command && params.get('op') === 'pcap'
     const controller = new AbortController()
     const cancel = () => controller.abort()
     signal?.addEventListener('abort', cancel)
     requests.add(controller)
     // Cloud history can be queued while the collector reads the configured destination.
     const queuedRead = !command && params.get('op') === 'history'
-    const deadline = setTimeout(cancel, command || queuedRead ? 80000 : 20000)
+    const deadline = setTimeout(cancel, binary ? 120000 : command || queuedRead ? 80000 : 20000)
     const check = () => {
       if (controller.signal.aborted || current(via) !== origin)
         throw new RequestError(command ? uncertain : unavailable)
     }
     try {
       const headers: Record<string, string> = {
-        Accept: 'application/json',
+        Accept: binary ? captureMime : 'application/json',
         'Cache-Control': 'no-store',
         Cookie: cookie(origin),
       }
@@ -205,6 +223,22 @@ export function dashboard(
         const { status } = response
         if ((status >= 300 && status < 400) || response.headers.get('content-type')?.includes('text/html')) {
           throw new RequestError('Sign in to the dashboard again.')
+        }
+        if (binary) {
+          check()
+          if (status === 401 || status === 403) throw new RequestError('Sign in to the dashboard again.')
+          if (status === 404)
+            throw new RequestError(
+              'No capture is available. Check that the device is active and start a new capture.',
+            )
+          try {
+            const bytes = await captureBytes(response, check)
+            check()
+            return bytes
+          } catch (error) {
+            if (error instanceof RequestError) throw error
+            throw new RequestError('The capture is incomplete or invalid. Try downloading it again.')
+          }
         }
         const data = await response.json().catch(() => null)
         check()
@@ -289,6 +323,7 @@ export function dashboard(
           if (command && typeof data?.error === 'string') {
             for (const [ops, messages] of [
               [apWrites, apErrors],
+              [settingsWrites, settingsErrors],
               [vpnWrites, vpnErrors],
               [channelWrites, channelErrors],
             ] as const) {

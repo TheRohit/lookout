@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import type { Device, Snapshot, Tunnel } from '@/model'
 import { stateName } from '@/network/graph'
-import { Line, Section } from '@/ui/core'
+import { Label, Line, Section, s, usePalette } from '@/ui/core'
 import { Row, type useAdmin } from './controls'
 import Setting from './switch'
 
@@ -10,12 +10,29 @@ function issue(t: Tunnel) {
   if (t.state === 'needs_firewall') return 'Finish firewall setup on the VPN page first.'
 }
 
+function forwardWarning(item: Device) {
+  if (item.private || !item.forwards?.length) return ''
+  return 'Port forwarding stops while this device uses the VPN (' + item.forwards.join(', ') + ').'
+}
+
+export function ForwardNotice({ item, active }: { item: Device; active: boolean }) {
+  const p = usePalette()
+  const note = forwardWarning(item)
+  if (!note || !active) return null
+  return (
+    <Label muted style={[s.inset, { color: p.amber }]}>
+      {note}
+    </Label>
+  )
+}
+
 function consequence(item: Device, tunnel: Tunnel) {
   const fallback = item.vpnFallback ?? tunnel.fallback
   return [
     tunnel.state === 'off'
       ? 'This VPN is off. Routing starts when you turn it on.'
       : 'New connections will use ' + tunnel.name + '.',
+    forwardWarning(item),
     fallback === 'direct'
       ? 'If the VPN stops, this device uses the normal connection.'
       : fallback === 'block'
@@ -63,10 +80,12 @@ export function DeviceVPN({
           },
     )
   }
+  const assigned = data.vpn.some((t) => t.id === item.tunnelId && t.state !== 'off')
   const [only] = data.vpn
   if (data.vpn.length === 1 && (!item.tunnelId || item.tunnelId === only.id))
     return (
       <Section title="VPN">
+        <ForwardNotice item={item} active={assigned} />
         <Setting
           title={'Use ' + only.name}
           detail={
@@ -81,6 +100,7 @@ export function DeviceVPN({
     )
   return (
     <Section title="VPN">
+      <ForwardNotice item={item} active={assigned} />
       <Row
         title="Normal connection"
         value={!item.tunnelId ? 'Selected' : undefined}

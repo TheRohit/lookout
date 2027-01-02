@@ -156,3 +156,43 @@ test('route changes and last unmount abort and ignore late image responses', asy
   assert.equal(updates, 0)
   assert.equal(images.get(mac), undefined)
 })
+
+test('live rows refresh icons about once a minute, notifying only on changes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  let reads = 0,
+    changes = 0
+  const icons = deviceImages(async () => ({ icons: ++reads <= 2 ? { [mac]: png } : {} }))
+  const leave = icons.subscribe(() => changes++)
+  icons.connect('local')
+  await drain()
+  for (const step of [59999, 1, 60000]) {
+    t.mock.timers.tick(step)
+    icons.connect('local')
+    await drain()
+  }
+  assert.equal(changes, 2)
+  assert.equal(icons.get(mac), undefined)
+  leave()
+  t.mock.timers.tick(60000)
+  icons.connect('local')
+  assert.equal(reads, 3)
+})
+
+test('a failed same-route image refresh keeps the last good icon', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  let reads = 0
+  const icons = deviceImages(async () => {
+    if (++reads === 2) throw Error('timeout')
+    return { icons: { [mac]: png } }
+  })
+  icons.subscribe(() => {})
+  icons.connect('local')
+  await drain()
+  t.mock.timers.tick(60001)
+  icons.connect('local')
+  await drain()
+  assert.equal(reads, 2)
+  assert.equal(icons.get(mac), uri)
+  icons.connect(undefined)
+  assert.equal(icons.get(mac), undefined)
+})

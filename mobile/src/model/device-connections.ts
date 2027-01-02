@@ -61,11 +61,11 @@ export function savedConnections(raw: unknown, mac: string) {
 
 export function filterConnections(rows: Connection[], query: string) {
   const text = query.trim().toLowerCase()
-  return !text
-    ? rows
-    : rows.filter((row) =>
-        [row.destination, row.ip, row.app, row.protocol, String(row.port ?? '')].some((part) =>
-          part.toLowerCase().includes(text),
-        ),
-      )
+  return !text ? rows : rows.filter((row) => matchesConnection(row, text))
+}
+
+export function matchesConnection(row: Connection, text: string) {
+  return [row.destination, row.ip, row.app, row.protocol, String(row.port ?? '')].some((part) =>
+    part.toLowerCase().includes(text),
+  )
 }

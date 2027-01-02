@@ -43,3 +43,17 @@ export function parseCommand(result: unknown, field: 'command' | 'removal'): str
   const value = (result as Record<string, unknown>)[field]
   return typeof value === 'string' && shell.test(value) && value.trim() ? value : null
 }
+
+// A system confirmation dialog can blur the Android window before a command
+// is sent. Only invalidate a reply for changes since the actual submission.
+export function protectReply(epoch: () => number, active: () => boolean, show?: (reply: unknown) => void) {
+  let token: number | undefined
+  return {
+    onStart() {
+      token = epoch()
+    },
+    onSuccess(reply: unknown) {
+      if (token === epoch() && active()) show?.(reply)
+    },
+  }
+}

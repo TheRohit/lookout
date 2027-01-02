@@ -24,10 +24,12 @@ export function useHistory(length: number, map: boolean, example: unknown) {
     result: Awaited<ReturnType<typeof readArchive>>
   }>()
   useEffect(() => {
+    // A reset or erase invalidates snapshots. Do not revive an earlier
+    // archive while its replacement is being fetched for the same range.
+    setArchive(undefined)
     const session = source.session
     if (!ready || !needed || !session || !from || !end) return
     const controller = new AbortController()
-    setArchive(undefined)
     void readArchive(
       (op, params, signal) => session.query(op, params, signal),
       controller.signal,
@@ -48,7 +50,7 @@ export function useHistory(length: number, map: boolean, example: unknown) {
     return () => controller.abort()
   }, [needed, ready, source, via, from, end, usb, cloud, map])
   const older =
-    needed && archive?.source === source && archive.via === via && archive.from === from
+    ready && needed && archive?.source === source && archive.via === via && archive.from === from
       ? archive.result
       : undefined
   const report = useMemo(

@@ -1,21 +1,87 @@
 import { WebGlyph } from '@/icons'
 import { Permission, Row, useAdmin } from '@/admin/controls'
 import { ApEditor, type EditPoint } from '@/network/ap-editor'
-import type { NodeInfo } from '@/model'
+import type { NodeInfo, Snapshot } from '@/model'
 import { Dashboard } from '@/ui/dashboard'
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { useIsFocused } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
-import { Heading, Fact, Label, Line, Surface, s, usePalette, elapsed, clock, number } from '@/ui/core'
+import { bytes, Heading, Fact, Label, Line, Surface, s, usePalette, elapsed, clock, number } from '@/ui/core'
 import { branches, stateName } from '@/network/graph'
 import { DeviceRows, Disclosure } from '@/network/layout'
-import { apLink, parseCommand, parseProbe } from '@/network/ap-link'
-import type { ApVia } from '@/network/ap-command'
+import { apLink, parseCommand, parseProbe, protectReply } from '@/network/ap-link'
+import { apProblem, type ApVia } from '@/network/ap-command'
+import { homeAddress, peerText } from '@/network/peers'
+import { PeerMenu } from '@/network/peer-menu'
+
+function specifications(d: Snapshot, node: NodeInfo, hasRadios: boolean) {
+  const extra = d.neighbors?.nodes.get(node.id)
+  const total = node.self ? d.performance.total : extra?.total
+  const available =
+    node.self && total && d.performance.used !== null ? total - d.performance.used : extra?.available
+  const via = apLink(node)
+  return (
+    <>
+      <Fact label="One-minute load" value={node.self ? d.performance.load : extra?.load} />
+      {!!total && available != null && (
+        <Fact
+          label="Memory"
+          value={number((100 * (total - available)) / total) + '% used · ' + bytes(available) + ' available'}
+        />
+      )}
+      {!hasRadios && <Fact label="Radios" value={extra?.radios} />}
+      <Fact label="Wi-Fi devices" value={extra?.stations} />
+      {!node.self && (
+        <>
+          <Fact
+            label="Device checks"
+            value={
+              via === 'ubus'
+                ? 'Shared device list'
+                : via === 'lookout'
+                  ? 'Lookout on this access point'
+                  : 'Online checks only'
+            }
+          />
+          {extra?.transport && (
+            <Fact
+              label="Link privacy"
+              value={extra.transport === 'ssh' ? 'Private SSH link' : 'Unencrypted HTTP over your network'}
+            />
+          )}
+          {extra?.live && (
+            <Fact
+              label="Joins and leaves"
+              value={
+                extra.live === 'on'
+                  ? 'Live'
+                  : extra.live === 'needs_permission'
+                    ? 'Sign in again'
+                    : 'Periodic checks'
+              }
+            />
+          )}
+          <Fact label="System version" value={extra?.os} />
+          {extra?.storage != null && <Fact label="Free storage" value={bytes(extra.storage)} />}
+        </>
+      )}
+    </>
+  )
+}
+
+function safeNode(node: NodeInfo): NodeInfo {
+  return {
+    ...node,
+    ip: homeAddress(node.ip) ? node.ip : null,
+    name: peerText(node.name) ? node.name : node.self ? 'This router' : 'Access point',
+    model: peerText(node.model) ? node.model : null,
+  }
+}
 
 export default function AccessPoints() {
-  const { snapshot: d } = useReading(),
+  const { snapshot: d, via, stale, error } = useReading(),
     p = usePalette()
   const [sharing, showSharing] = useState<string>()
   const [focus, setFocus] = useState<string>()
@@ -29,34 +95,51 @@ export default function AccessPoints() {
     via: ApVia
     command: string
   }>()
-  const [probed, setProbed] = useState<Record<string, string>>({})
+  const [probed, setProbed] = useState<{ id: string; addr: string; text: string }>()
   const { source } = useLibrary()
   const focused = useIsFocused()
-  useEffect(() => {
+  const generation = useRef(0)
+  useLayoutEffect(() => {
     function clear() {
+      generation.current++
       setSetup(undefined)
       setCleanup(undefined)
     }
     clear()
+    setEdit(undefined)
+    setProbed(undefined)
+    showSharing(undefined)
+    setFocus(undefined)
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') clear()
     })
     const blur = AppState.addEventListener('blur', clear)
     return () => {
+      generation.current++
       subscription.remove()
       blur.remove()
     }
-  }, [source, focused])
+  }, [source, focused, via, stale, error])
   if (!d) return <Page />
   const canManage = !d.router.ap && !admin.paired
-  function controls(node: NodeInfo) {
+  function confirm(proposal: Parameters<typeof admin.confirm>[0]) {
+    admin.confirm({
+      ...proposal,
+      ...protectReply(
+        () => generation.current,
+        () => AppState.currentState === 'active',
+        proposal.onSuccess,
+      ),
+    })
+  }
+  function controls(node: NodeInfo, data: Snapshot) {
     if (!canManage || node.self || !node.apId) return null
     const id = node.apId
     const point = { ...node, apId: id }
     const link = apLink(node)
     const addr = node.ip
     const start = (via: ApVia) =>
-      admin.confirm({
+      confirm({
         command: {
           op: via === 'lookout' ? 'ap_pair' : 'ap_setup',
           body: { id },
@@ -94,7 +177,7 @@ export default function AccessPoints() {
                 detail="Read this access point’s devices again."
                 icon={{ ios: 'arrow.clockwise', android: 'refresh' }}
                 onPress={() =>
-                  admin.confirm({
+                  confirm({
                     command: { op: 'ap_check', body: { id, via: link } },
                     title: 'Check ' + node.name + ' now?',
                     detail: 'Your router asks this access point for its connected devices.',
@@ -104,14 +187,14 @@ export default function AccessPoints() {
                 }
               />
             )}
-            {!!addr && (
+            {!!addr && !apProblem(data, { op: 'ap_probe', body: { addr } }) && (
               <Row
                 disabled={!admin.enabled}
                 title="Check what it runs"
-                detail={probed[id]}
+                detail={probed?.id === id && probed.addr === addr ? probed.text : undefined}
                 icon={{ ios: 'magnifyingglass', android: 'search' }}
                 onPress={() =>
-                  admin.confirm({
+                  confirm({
                     command: { op: 'ap_probe', body: { addr } },
                     title: 'Check ' + node.name + '?',
                     detail:
@@ -122,10 +205,7 @@ export default function AccessPoints() {
                     success: 'Checked ' + node.name + '.',
                     onSuccess: (r) => {
                       const probe = parseProbe(r)
-                      setProbed((all) => ({
-                        ...all,
-                        [id]: probe ? probe.text : 'The router couldn’t tell what this runs.',
-                      }))
+                      setProbed({ id, addr, text: probe?.text ?? 'The router couldn’t tell what this runs.' })
                     },
                   })
                 }
@@ -152,7 +232,7 @@ export default function AccessPoints() {
                 danger
                 icon={{ ios: 'xmark.circle', android: 'cancel' }}
                 onPress={() =>
-                  admin.confirm({
+                  confirm({
                     command: { op: 'ap_unlink', body: { id } },
                     title: 'Stop sharing devices from ' + node.name + '?',
                     confirm: 'Stop sharing',
@@ -189,7 +269,7 @@ export default function AccessPoints() {
           danger
           icon={{ ios: 'trash', android: 'delete' }}
           onPress={() =>
-            admin.confirm({
+            confirm({
               command: { op: 'ap_remove', body: { id } },
               title: 'Remove ' + node.name + '?',
               confirm: 'Remove',
@@ -210,7 +290,7 @@ export default function AccessPoints() {
       </>
     )
   }
-  const rows = branches(d),
+  const rows = branches({ ...d, nodes: d.nodes.map(safeNode) }),
     points = rows.filter((g) => !g.node.self),
     full = points.filter((g) => g.node.apId).length >= 8
   return (
@@ -233,7 +313,7 @@ export default function AccessPoints() {
         </Label>
       </View>
       <Permission admin={admin} />
-      {!!setup && canManage && focused && (
+      {!!setup && canManage && focused && !stale && !error && d.nodes.some((n) => n.apId === setup.id) && (
         <Surface>
           <View style={[s.inset, { gap: 10 }]}>
             <Label style={{ fontWeight: '600' }}>Finish setting up {setup.name}</Label>
@@ -249,7 +329,7 @@ export default function AccessPoints() {
             detail="After the command finishes on the access point."
             icon={{ ios: 'checkmark.circle', android: 'check_circle' }}
             onPress={() =>
-              admin.confirm({
+              confirm({
                 command: {
                   op: 'ap_check',
                   body: { id: setup.id, via: setup.via },
@@ -265,7 +345,7 @@ export default function AccessPoints() {
           <Row title="Hide command" onPress={() => setSetup(undefined)} />
         </Surface>
       )}
-      {!!cleanup && canManage && focused && (
+      {!!cleanup && canManage && focused && !stale && !error && (
         <Surface>
           <View style={[s.inset, { gap: 10 }]}>
             <Label style={{ fontWeight: '600' }}>Remove the remaining sign-in</Label>
@@ -304,7 +384,7 @@ export default function AccessPoints() {
                 : command.op === 'ap_addr'
                   ? 'Lookout will check ' + command.body.addr + ' for this access point.'
                   : 'The access point will appear as ' + command.body.name + '.'
-            admin.confirm({
+            confirm({
               command,
               title: add
                 ? 'Add access point?'
@@ -348,6 +428,7 @@ export default function AccessPoints() {
                 label="Uptime"
                 value={elapsed(node.uptimeSeconds ?? (node.self ? d.router.uptimeSeconds : null))}
               />
+              {specifications(d, node, radios.length > 0)}
               {parent && (
                 <Fact label="Uplink" value={[parent.name, node.parentPort].filter(Boolean).join(' · ')} />
               )}
@@ -355,9 +436,9 @@ export default function AccessPoints() {
               {!!node.lastPoll && apLink(node) && (
                 <Fact label="Devices checked" value={new Date(node.lastPoll * 1000).toLocaleString()} />
               )}
-              {!!node.lastOk && node.state !== 'ok' && (
+              {!!node.lastOk && !node.self && (
                 <Fact
-                  label="Last online"
+                  label="Last answer"
                   value={new Date(node.lastOk * 1000).toLocaleDateString() + ' · ' + clock(node.lastOk)}
                 />
               )}
@@ -381,16 +462,23 @@ export default function AccessPoints() {
                 <Fact
                   key={r.id}
                   label={r.band ? r.band + ' GHz' : r.id}
-                  value={[r.ssid, r.channel ? 'Ch ' + r.channel : null].filter(Boolean).join(' · ')}
+                  value={[
+                    r.ssid,
+                    r.channel ? 'Ch ' + r.channel : null,
+                    r.widthMHz ? r.widthMHz + ' MHz' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 />
               ))}
-              {controls(node)}
+              {controls(node, d)}
               {!!devices.length && <Label style={[s.inset, { fontWeight: '600' }]}>Connected devices</Label>}
               <DeviceRows items={devices} now={d.ts} />
             </Disclosure>
           </View>
         ))}
       </Surface>
+      <PeerMenu admin={admin} />
       {!admin.simulated && !d.router.ap && (
         <Surface>
           <Dashboard page="access-points" title="Set up device sharing" />

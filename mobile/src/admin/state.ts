@@ -1,3 +1,4 @@
+import { historyStorage } from './settings-command.ts'
 import { editDemoVpn } from './vpn-command.ts'
 import { editDemoAp } from '../network/ap-command.ts'
 import type { Command } from '../transport/index.ts'
@@ -15,6 +16,8 @@ type Protection = {
   allow: string[]
 }
 export type AdminState = {
+  storage: ReturnType<typeof historyStorage>
+  ownsBlocker: boolean
   protection: Protection | null
   block: boolean
   vpn: boolean
@@ -47,6 +50,8 @@ export function parseAdmin(raw: Record<string, unknown>): AdminState {
       if (count != null) top.push({ domain: row[0], count })
     }
   return {
+    storage: historyStorage(record(raw.router).storage),
+    ownsBlocker: ad.engine === 'adguard' && ad.managed === true,
     block: !ap && record(caps.block).ok === true,
     vpn: !ap && record(caps.vpn).ok === true,
     dns:

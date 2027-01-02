@@ -1,6 +1,6 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { androidDeviceStop, sheetStops } from '@/ui/adaptive'
+import { sheetStops } from '@/ui/adaptive'
 import { useMemo } from 'react'
+import { AppearanceProvider } from '@/ui/appearance'
 import { usePalette } from '@/ui/core'
 import { Platform, useColorScheme, useWindowDimensions } from 'react-native'
 import { Stack } from 'expo-router/stack'
@@ -43,25 +43,15 @@ function Screens() {
   const networks = useNetworkDetents(library.items.length)
   const p = usePalette()
   const { height, fontScale } = useWindowDimensions()
-  // Leave the compact sheet at the end of the traffic overview. Give
-  // large type and short windows the full sheet from the start.
   const compact = height > 700 && fontScale < 1.2
-  const insets = useSafeAreaInsets()
-  const deviceStop =
-    Platform.OS === 'android'
-      ? androidDeviceStop(height, fontScale, insets.bottom)
-      : compact
-        ? (452 * Math.max(1, fontScale)) / height
-        : undefined
   return (
     <Stack
       screenOptions={{
+        statusBarStyle: useColorScheme() === 'dark' ? 'light' : 'dark',
         headerBackButtonDisplayMode: 'minimal',
-        ...(Platform.OS === 'ios' && {
-          headerStyle: { backgroundColor: p.bg },
-          headerShadowVisible: false,
-          scrollEdgeEffects: { top: 'soft' },
-        }),
+        headerStyle: { backgroundColor: p.bg },
+        headerShadowVisible: false,
+        ...(Platform.OS === 'ios' && { scrollEdgeEffects: { top: 'soft' } }),
       }}
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -74,12 +64,14 @@ function Screens() {
         <Stack.Screen name="activity" options={{ title: 'Activity log' }} />
         <Stack.Screen name="roaming" options={{ title: 'Roaming today' }} />
         <Stack.Screen name="access-points" options={{ title: 'Access points' }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen name="settings" options={{ title: 'Router settings' }} />
+        <Stack.Screen name="history-storage" options={{ title: 'History and storage' }} />
         <Stack.Protected guard={!current?.paired && !current?.pairedKeys}>
           <Stack.Screen
             name="update"
             options={{
-              title: 'Lookout update',
+              title: 'Router updates',
+              headerStyle: { backgroundColor: p.sheet },
               ...sheet(Platform.OS === 'ios' && compact ? 0.65 : undefined),
             }}
           />
@@ -95,10 +87,15 @@ function Screens() {
           name="device"
           options={{
             title: 'Device',
-            ...sheet(deviceStop),
+            ...sheet(1),
+            headerStyle: { backgroundColor: p.sheet },
+            contentStyle: { backgroundColor: p.sheet },
           }}
         />
-        <Stack.Screen name="device-activity" options={{ title: 'Connections' }} />
+        <Stack.Screen
+          name="device-activity"
+          options={{ title: 'Connections', headerBackVisible: Platform.OS !== 'ios' }}
+        />
         <Stack.Screen name="networks" options={{ title: 'Networks', ...sheet(0.5), ...networks }} />
       </Stack.Protected>
 
@@ -130,9 +127,11 @@ export default function Layout() {
   }, [dark, p])
   return (
     <ThemeProvider value={theme}>
-      <Provider>
-        <Screens />
-      </Provider>
+      <AppearanceProvider>
+        <Provider>
+          <Screens />
+        </Provider>
+      </AppearanceProvider>
     </ThemeProvider>
   )
 }

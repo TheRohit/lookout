@@ -95,14 +95,23 @@ export function destinations(input: unknown, days: number) {
     ? dates.filter(([date]) => Date.parse(date) >= start).map(([, value]) => obj(obj(value).geo))
     : [obj(source.now)]
   let observed = 0
+  let provider = 0
+  let overseas = 0
   for (const record of records) {
     if (days && record.v !== 2) continue
     observed++
+    provider += finite(record.ai) ?? 0
+    // ?A means foreign, country unknown. Keep it within the unresolved
+    // destination total but count it abroad in the network breakdown.
+    overseas += finite(obj(record.c)['?A']) ?? 0
     totals(countries, record.c, true)
     totals(owners, record.o)
   }
   return {
     observed,
+    provider,
+    overseas,
+    organization: typeof source.home_org === 'string' ? source.home_org.trim() : '',
     countries: sorted(countries),
     owners: sorted(owners),
     date: days ? (last ?? null) : null,

@@ -25,15 +25,23 @@ export function deviceImages(query: ReturnType<typeof createTransport>['query'])
   let request: AbortController | undefined
   let images: Map<string, string> | undefined
 
+  // Reuse the session's successful poll as a clock. No background timer and
+  // no reads when the last device row has left the screen.
+  let nextRefresh = 0
   async function load() {
-    if (!via || request || images || !listeners.size) return
+    if (!via || request || (images && Date.now() < nextRefresh) || !listeners.size) return
     const controller = new AbortController()
     request = controller
     const data = await query(via, 'device_icons', {}, controller.signal).catch(() => null)
     if (controller.signal.aborted) return
     request = undefined
-    images = parseImages(data)
-    if (images.size) listeners.forEach((listener) => listener())
+    nextRefresh = Date.now() + 60_000
+    if (data == null && images) return
+    const next = parseImages(data)
+    const changed =
+      (images?.size ?? 0) !== next.size || [...next].some(([mac, uri]) => images?.get(mac) !== uri)
+    images = next
+    if (changed) listeners.forEach((listener) => listener())
   }
 
   function cancel() {
@@ -52,7 +60,7 @@ export function deviceImages(query: ReturnType<typeof createTransport>['query'])
       }
     },
     connect(route?: Via) {
-      if (route === via) return
+      if (route === via) return void load()
       cancel()
       via = route
       const changed = images?.size

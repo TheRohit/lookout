@@ -13,10 +13,3 @@ export const showRail = (width: number, height: number, fontScale: number) =>
 // Both native stacks require strictly increasing sheet stops.
 export const sheetStops = (fraction?: number) =>
   fraction && fraction > 0 && fraction < 1 ? [fraction, 1] : [1]
-
-// The Android sheet's first stop includes the handle, traffic overview and
-// app row. Leave the controls on the expanded sheet, clear of the gesture bar.
-export function androidDeviceStop(height: number, fontScale: number, bottom: number) {
-  if (height <= 700 || fontScale >= 1.2) return 1
-  return (434 * Math.max(1, fontScale) + bottom) / height
-}

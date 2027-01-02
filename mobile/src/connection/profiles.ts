@@ -50,8 +50,10 @@ export async function save(next: Library, previous: Library) {
     options,
   )
   for (const old of previous.items) {
-    if (!next.items.some((n) => n.id === old.id))
+    if (!next.items.some((n) => n.id === old.id)) {
       await SecureStore.deleteItemAsync('lookout.network.' + old.id)
+      await SecureStore.deleteItemAsync('lookout.map.home.' + old.id)
+    }
     if (old.cloudflare && !next.items.some((n) => n.cloudflare === old.cloudflare))
       await signOut(old.cloudflare)
   }

@@ -79,13 +79,17 @@ export function Refresh() {
 }
 
 export function Page({
+  keyboardInsets = true,
   title,
   columns,
   children,
   embedded,
   sheet,
   home,
+  tabActive,
 }: {
+  keyboardInsets?: boolean
+  tabActive?: boolean
   columns?: boolean
   home?: boolean
   title?: string
@@ -102,9 +106,11 @@ export function Page({
   const rail = Platform.OS === 'android' && showRail(window.width, window.height, window.fontScale)
   return (
     <ScrollView
+      scrollsToTop={tabActive ?? true}
       nestedScrollEnabled={sheet}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets={keyboardInsets}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={[
         s.content,
@@ -113,7 +119,7 @@ export function Page({
         sheet && { paddingBottom: Math.max(36, insets.bottom + 16), paddingTop: 10, gap: 18 },
       ]}
       style={{ backgroundColor: sheet ? p.sheet : p.bg }}
-      refreshControl={!sheet && !embedded && source.session ? <Refresh /> : undefined}
+      refreshControl={tabActive !== false && !sheet && !embedded && source.session ? <Refresh /> : undefined}
     >
       {title && <Toolbar title={title} home={home} />}
       {!embedded && <Notice />}

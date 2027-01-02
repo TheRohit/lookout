@@ -1,14 +1,11 @@
 import { View } from 'react-native'
 import { Choices } from '@/network/layout'
-import { Label, s } from '@/ui/core'
 import { Dashboard } from '@/ui/dashboard'
-import { router, Stack } from 'expo-router'
+import { router } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
-import { Fact, Line, Section, Surface } from '@/ui/core'
+import { Fact, Label, Line, Section, Surface, s } from '@/ui/core'
 import { Permission, Row, useAdmin } from '@/admin/controls'
-import { AppUpdates } from '@/ui/app-updates'
-import { SoftwareUpdate } from '@/admin/update'
 import Setting from '@/admin/switch'
 
 const resolvers = {
@@ -26,10 +23,9 @@ export default function Settings() {
   const dashboard = via && current?.[via]
   return (
     <Page>
-      <Stack.Title>Settings</Stack.Title>
       {d && (
         <>
-          <Section title={d.router.ap ? 'Access point' : 'Router'}>
+          <Surface>
             {d.admin.dns && (
               <>
                 {d.admin.dns.editable && admin.enabled ? (
@@ -71,11 +67,10 @@ export default function Settings() {
               </>
             )}
 
-            <Fact label="Model" value={d.router.model || d.router.name} />
+            <Fact label={d.router.ap ? 'Access point' : 'Model'} value={d.router.model || d.router.name} />
             <Fact label="Firmware" value={d.performance.firmware} />
-            {!admin.paired && <SoftwareUpdate />}
-          </Section>
-          {(d.admin.domains != null || d.admin.updates != null || d.admin.performance != null) && (
+          </Surface>
+          {(d.admin.updates != null || d.admin.performance != null) && (
             <>
               <Section title="Preferences">
                 {d.admin.performance != null && (
@@ -99,33 +94,13 @@ export default function Settings() {
                         })
                       }
                     />
-                    {(d.admin.domains != null || d.admin.updates != null) && <Line />}
+                    {d.admin.updates != null && <Line />}
                   </>
                 )}
-                {d.admin.domains != null && (
-                  <Setting
-                    title="Site lists by device"
-                    detail="Keep the sites each device looks up."
-                    value={d.admin.domains}
-                    enabled={admin.enabled}
-                    change={(on) =>
-                      admin.confirm({
-                        command: { op: 'features', body: { per_device_domains: on } },
-                        title: on ? 'Keep site lists by device?' : 'Stop keeping site lists?',
-                        detail: on
-                          ? 'This will store the domain names each device looks up.'
-                          : 'App totals are still kept.',
-                        confirm: on ? 'Turn on' : 'Turn off',
-                        success: on ? 'Site lists enabled.' : 'Site lists disabled.',
-                      })
-                    }
-                  />
-                )}
-                {d.admin.domains != null && d.admin.updates != null && <Line />}
                 {d.admin.updates != null && (
                   <Setting
                     title="Automatic update checks"
-                    detail="Look for new versions of Lookout."
+                    detail="Check for new versions of Lookout on this router."
                     value={d.admin.updates}
                     enabled={admin.enabled}
                     change={(on) =>
@@ -142,7 +117,6 @@ export default function Settings() {
               </Section>
             </>
           )}
-          <Permission admin={admin} />
           {!admin.simulated && (dashboard || !admin.paired) && (
             <Surface>
               {current && !admin.paired && (
@@ -160,9 +134,9 @@ export default function Settings() {
               <Dashboard page="settings" title="All router settings" />
             </Surface>
           )}
+          <Permission admin={admin} />
         </>
       )}
-      <AppUpdates />
     </Page>
   )
 }

@@ -28,6 +28,8 @@ test('access points and missing probes do not expose router-only actions', () =>
     features: { per_device_domains: true },
   }
   assert.deepEqual(parseAdmin({ ...data, setup: { topology: 'ap' } }), {
+    storage: null,
+    ownsBlocker: false,
     block: false,
     vpn: false,
     protection: null,

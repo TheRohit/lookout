@@ -5,7 +5,7 @@ import { useLibrary } from '@/connection/provider'
 import { router } from 'expo-router'
 import { DeviceMark } from '@/icons'
 import type { Device } from '@/model'
-import { Label, AppIcon, elapsed, s, usePalette, useStacked } from './core'
+import { Label, AppIcon, elapsed, number, s, usePalette, useStacked } from './core'
 
 export function DeviceRow({
   device: d,
@@ -27,16 +27,14 @@ export function DeviceRow({
     stack = useStacked()
   const connection =
     d.link === 'wifi' ? (d.band ? d.band + ' GHz' : 'Wi-Fi') : d.link === 'wired' ? 'Ethernet' : d.ip
+  // Keep visited domains in the detail view.
+  const app = d.using?.active.find((service) => service.kind === 'app')?.name
   const caption = d.private
     ? d.online
       ? 'Private'
       : 'Private · Offline'
     : d.online
-      ? [
-          d.blocked ? 'Blocked' : d.me ? 'This device' : null,
-          connection,
-          !d.me && !d.blocked ? d.apps[0] : null,
-        ]
+      ? [d.blocked ? 'Blocked' : d.me ? 'This device' : null, connection, !d.blocked ? app : null]
           .filter(Boolean)
           .join(' · ')
       : d.lastSeen
@@ -89,8 +87,13 @@ export function DeviceRow({
             {d.name}
           </Label>
           {!!caption && (
-            <Label muted style={{ fontSize: 14, lineHeight: 19 }} numberOfLines={stack ? 2 : 1}>
+            <Label muted style={{ fontSize: 14, lineHeight: 19 }} numberOfLines={2}>
               {keepUnits(caption)}
+            </Label>
+          )}
+          {signal && !d.private && d.retryPct != null && d.retryPct >= 10 && (
+            <Label style={{ color: p.amber, fontSize: 14, lineHeight: 19 }}>
+              Wi-Fi retries · {number(d.retryPct)}%
             </Label>
           )}
         </View>

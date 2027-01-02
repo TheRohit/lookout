@@ -28,6 +28,8 @@ export class Session {
   readonly images?: ReturnType<typeof deviceImages>
   private timer?: ReturnType<typeof setTimeout>
   private request?: AbortController
+  private polling?: Promise<void>
+  private erasing?: symbol
   private active = false
   private http = false
   private failures = 0
@@ -47,7 +49,13 @@ export class Session {
     clearTimeout(this.timer)
     this.request?.abort()
     this.request = undefined
+    this.polling = undefined
     this.images?.connect(undefined)
+    if (this.erasing) {
+      this.erasing = undefined
+      this.reading = {}
+      this.publish(this.reading)
+    }
   }
 
   pause() {
@@ -57,7 +65,8 @@ export class Session {
     this.client.reset()
   }
 
-  private connectedRoute() {
+  private connectedRoute(erase?: symbol) {
+    if (erase !== this.erasing) throw new Error('Wait for a fresh reading from this router and try again.')
     const { via, error, snapshot, stale, refreshing } = this.reading
     if (!this.active || !this.connected || !snapshot || error || stale || refreshing || !via) {
       throw new Error('Wait for a fresh reading from this router and try again.')
@@ -73,15 +82,31 @@ export class Session {
     const via = this.connectedRoute()
     // Even a partial erase may have removed local files. Never retain the
     // previous reading after a history request, including on timeout.
-    if (action.op === 'erase_history') {
+    if (action.op === 'erase_history' || action.op === 'reset_all') {
+      // The router removes state.json before it acknowledges a reset. A
+      // poll at that point would see a 503 and abort the pending POST.
+      // Drain a read already in progress, since aborting it invalidates
+      // the authenticated route. Never follow a route change to erase.
+      const erase = (this.erasing = Symbol())
+      clearTimeout(this.timer)
       try {
+        if (this.polling) await this.polling
+        if (this.connectedRoute(erase) !== via) throw new Error('The connection changed. Try again.')
         return await this.client.command(via, action)
       } finally {
-        if (this.active && this.reading.via === via) {
+        // A lifecycle change cancels this operation and owns the next read.
+        if (this.erasing === erase) {
+          this.erasing = undefined
           this.reading = {}
           this.refresh()
         }
       }
+    }
+    // This operation returns its own read-only report. It never changes DNS
+    // or the live snapshot. Never send a login on a fallback route.
+    if (action.op === 'adguard_connection') {
+      if (action.via !== via) throw new Error('The connection changed. Check the server again.')
+      return this.client.command(via, action)
     }
     const result = await this.client.command(via, action)
     // Update reports have their own status endpoint. Keep the live route
@@ -106,16 +131,16 @@ export class Session {
     this.wifi = wifi
     this.connected = connected
     this.active = true
-    void this.poll()
+    this.startPoll()
   }
 
   refresh(confirm = false) {
-    if (!this.active) return
+    if (!this.active || this.erasing) return
     if (confirm && this.wifi) this.http = true
     this.cancel()
     this.client.reset()
     this.update({ refreshing: true })
-    void this.poll(true)
+    this.startPoll(true)
   }
 
   private update(change: Reading) {
@@ -123,7 +148,11 @@ export class Session {
     this.publish(this.reading)
   }
 
-  private async poll(force = false) {
+  private startPoll(force = false) {
+    if (this.active && !this.erasing) this.polling = this.poll(force)
+  }
+
+  private async poll(force: boolean) {
     const controller = new AbortController()
     this.request = controller
     const { signal } = controller
@@ -181,6 +210,6 @@ export class Session {
       if (!this.connected || !['timeout', 'offline', 'invalid'].includes(error.code)) return
       delay = retryDelay(++this.failures)
     }
-    if (!signal.aborted) this.timer = setTimeout(() => void this.poll(), delay)
+    if (!signal.aborted && !this.erasing) this.timer = setTimeout(() => this.startPoll(), delay)
   }
 }

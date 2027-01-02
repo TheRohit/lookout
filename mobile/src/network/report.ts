@@ -21,9 +21,15 @@ export function useReport(op: 'ins' | 'map' | 'perf', example: unknown) {
     const subscription = AppState.addEventListener('change', (value) => setActive(value === 'active'))
     return () => subscription.remove()
   }, [])
+  // A history erase can run on another screen while this one is mounted.
+  // Never bring an old report back when the user returns.
+  const visible = focused && !!snapshot
+  useEffect(() => {
+    if (!visible) setReply(undefined)
+  }, [visible])
   const limited = !!(current?.paired || current?.pairedKeys)
   const session = source.session
-  const disabled=op==='perf' && snapshot?.admin.performance===false
+  const disabled = op === 'perf' && snapshot?.admin.performance === false
   const ready = !disabled && focused && active && !!snapshot && !limited && !error && !stale && !refreshing
   useEffect(() => {
     if (!session || !ready) return
@@ -38,7 +44,7 @@ export function useReport(op: 'ins' | 'map' | 'perf', example: unknown) {
         )
         if (abort.signal.aborted) return
         setReply({ source, via, data })
-        if(op==='perf' && (data as {disabled?:boolean})?.disabled) return
+        if (op === 'perf' && (data as { disabled?: boolean })?.disabled) return
         if (op !== 'ins') timer = setTimeout(run, op === 'perf' ? 10000 : 30000)
       } catch {
         if (!abort.signal.aborted) setReply({ source, via, failed: true })

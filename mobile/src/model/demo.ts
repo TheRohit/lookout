@@ -14,6 +14,34 @@ const clients: [name: string, identity: Identity, down: number, up: number, app:
     ['Office printer', 'printer', 0, 0, ''],
   ]
 
+// Shares per thousand of the same household total. Each device's app
+// accounts for a subset of its traffic. Round at boundaries to keep the
+// sum exact even in the first interval after midnight.
+const shares = [
+  [330, 290, 539],
+  [440, 410, 406],
+  [120, 96, 804],
+  [50, 14, 163],
+  [35, 12, 300],
+  [25, 17, 282],
+] as const
+export function demoUsage(total: number, fraction = 1) {
+  let cumulative = 0
+  const allocate = (n: number, weight: number) => Math.floor(n * weight / 1000)
+  return shares.map(([weight, appWeight, queries], i) => {
+    const start = cumulative
+    cumulative += weight
+    const part = (n: number) => allocate(n, cumulative) - allocate(n, start)
+    const b = part(total)
+    const app = clients[i][4]
+    return {
+      mac: '02:00:5e:00:00:1' + i, name: app, b,
+      q: part(Math.round(18704 * fraction)), blk: part(Math.round(762 * fraction)),
+      lookups: Math.round(queries * fraction), bytes: Math.min(b, allocate(total, appWeight)),
+    }
+  })
+}
+
 const office = '1a2b3c4d'
 const pattern = [
   8, 7, 9, 13, 12, 25, 34, 32, 26, 28, 23, 20, 11, 14, 12, 13, 9, 12, 19, 33, 46, 43, 53, 72, 69, 74, 64, 66,
@@ -79,7 +107,9 @@ export function demoDocument(ts: number) {
   const todayDown = sinceMidnight(series.d, series.total.rx_bytes)
   const todayUp = sinceMidnight(series.u, series.total.tx_bytes)
   const measured = todayDown + todayUp
-  const dailyCount = (n: number) => Math.round(n * Math.min(1, (ts - midnight) / 86400))
+  const fraction = Math.min(1, (ts - midnight) / 86400)
+  const dailyCount = (n: number) => Math.round(n * fraction)
+  const usage = demoUsage(measured, fraction)
   // The last move is also shown in Activity. Only today's retained moves
   // contribute to the total, including when the app opens just after midnight.
   const tabletMoves = [645, 1590, 2420, 3850, 5200]
@@ -102,6 +132,9 @@ export function demoDocument(ts: number) {
             radio,
             node: upstairs ? office : null,
             signal_dbm: signal,
+            tx_rate_bps: 540000000,
+            rx_rate_bps: 365000000,
+            retry_pct: 2.5 + i,
             band: radio === 'radio1' ? '2.4' : '5',
             channel: upstairs ? 149 : radio === 'radio1' ? 6 : 36,
             connected_s: i === 2 ? 123 : 6580 + i * 618,
@@ -112,7 +145,24 @@ export function demoDocument(ts: number) {
       up_bps: up * 1e6,
       rate_src: upstairs ? 'ap' : signal ? 'station' : 'port',
       spark_down_mbps: spark(down),
-      using: { apps: app ? [[app, 2, ts, 0]] : [] },
+      flows: app
+        ? [
+            ['media-' + i + '.example.net', 'tcp', 443, Math.round(down * 1e6), app],
+            ['sync-' + i + '.example.net', 'udp', 443, Math.round(up * 1e6), app],
+          ]
+        : [],
+      using: {
+        apps: app ? [[app, 2, ts, 0]] : [],
+        rates: app ? [[app, 'app', down * 850000, up * 600000]] : [],
+      },
+      sig_hist: signal
+        ? Array.from({ length: 96 }, (_, k) => signal + Math.round(3 * Math.sin(k / 6) + 2 * Math.cos(k)))
+        : [],
+      act: app
+        ? Array.from({ length: 96 }, (_, k) => ((down + up) * pattern[(k + i) % pattern.length]) / 100)
+        : [],
+      dns: app ? { apps: [[app, usage[i].lookups]], blocked_today: usage[i].blk } : undefined,
+      fwd: i === 0 ? [{ proto: 'tcp', port: 8080 }] : undefined,
     }
   })
   const down = devices.reduce((sum, d) => sum + d.down_bps, 0)
@@ -153,7 +203,7 @@ export function demoDocument(ts: number) {
           owned: true,
           dns: false,
           dns4: ['10.0.0.1'],
-          name: 'Studio',
+          name: 'Office VPN',
           server: 'studio.example.net',
           state: 'up',
           ip4: '10.8.0.2',
@@ -176,7 +226,9 @@ export function demoDocument(ts: number) {
       mem_total_bytes: 500_000_000,
       load1: 0.4,
       conntrack: { count: 820, max: 16000 },
-      storage: [{ path: '/data', total_bytes: 8e9, free_bytes: 5.1e9 }],
+      storage: [
+        { role: 'data', mode: 'flash', history_days: 31, path: '/data', total_bytes: 8e9, free_bytes: 5.1e9 },
+      ],
       hostname: 'Home',
       model: 'AX6000',
       uptime_s: 830740,
@@ -254,20 +306,9 @@ export function demoDocument(ts: number) {
       upstream: { provider: 'isp', editable: true },
       logging: true,
       today: { queries: dailyCount(18704), blocked: dailyCount(762) },
-      apps: [
-        ['Instagram', dailyCount(804)],
-        ['iCloud', dailyCount(539)],
-        ['Netflix', dailyCount(406)],
-        ['Home', dailyCount(300)],
-        ['Spotify', dailyCount(282)],
-      ],
+      apps: usage.slice().sort((a, b) => b.lookups - a.lookups).map((u) => [u.name, u.lookups]),
     },
-    app_bytes: [
-      ['Netflix', Math.floor(measured * 0.41)],
-      ['iCloud', Math.floor(measured * 0.29)],
-      ['Instagram', Math.floor(measured * 0.096)],
-      ['Spotify', Math.floor(measured * 0.017)],
-    ],
+    app_bytes: usage.slice().sort((a, b) => b.bytes - a.bytes).map((u) => [u.name, u.bytes]),
     events: [
       [ts - 1234, '02:00:5e:00:00:20', 'leave', 'Disconnected from Wi-Fi.'],
       [ts - 645, devices[3].mac, 'roam', 'Moved from Living room to Studio.'],

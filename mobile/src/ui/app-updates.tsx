@@ -3,9 +3,10 @@ import { Alert, Linking, Platform } from 'react-native'
 import { fetch } from 'expo/fetch'
 import { checkForUpdateAsync, fetchUpdateAsync, isEnabled, useUpdates } from 'expo-updates'
 import { Row } from '@/admin/controls'
-import { Section } from './core'
 import { newerBuild } from './app-version'
 import { expo } from '../../app.json'
+
+export const appUpdatesEnabled = isEnabled
 
 export function AppUpdates() {
   const { isUpdatePending, isChecking, isDownloading } = useUpdates()
@@ -58,19 +59,14 @@ export function AppUpdates() {
       setChecking(false)
     }
   }
-  if (!isEnabled) return null
   return (
-    <Section title={'Mobile app · ' + expo.version}>
-      <Row
-        title={busy ? 'Checking for updates…' : 'Check for app updates'}
-        detail={
-          isUpdatePending
-            ? 'An update is ready. Close and reopen Lookout to use it.'
-            : 'Small fixes download automatically when you open Lookout.'
-        }
-        disabled={busy}
-        onPress={check}
-      />
-    </Section>
+    <Row
+      icon={{ ios: 'arrow.triangle.2.circlepath', android: 'sync' }}
+      title={isDownloading ? 'Downloading update…' : busy ? 'Checking for updates…' : 'App updates'}
+      value={expo.version}
+      detail={isUpdatePending ? 'An update is ready. Close and reopen Lookout to use it.' : undefined}
+      disabled={busy}
+      onPress={check}
+    />
   )
 }
