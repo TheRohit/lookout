@@ -69,6 +69,26 @@ T.test("remote: Access verdicts", function()
   T.eq(V.parse_uclient("HTTP error 403", 8), 403)
 end)
 
+T.test("remote: Managed OAuth verifies only a challenge for the probed hostname", function()
+  local host = "router.example.com"
+  local nonce = "0123456789abcdef0123456789abcdef"
+  local url = "https://" .. host .. "/.well-known/cloudflare-access-protected-resource/"
+  local function verdict(metadata, body)
+    local header = 'Bearer realm="OAuth", error="invalid_token", resource_metadata="' .. metadata .. '"'
+    local st, _, challenge = V.parse_curl_head("HTTP/2 401\r\nWWW-Authenticate: " .. header .. "\r\n\r\n")
+    return V.classify({ status = st, body = body, challenge = challenge }, nonce, host).result
+  end
+  T.eq(verdict(url), "verified")
+  T.eq(verdict(url .. "api/remote/probe"), "verified")
+  T.eq(verdict(url, nonce), "exposed", "the nonce always wins")
+  T.eq(verdict(url:gsub("https:", "http:")), "unknown")
+  T.eq(verdict(url:gsub("example.com", "example.com.other.example")), "unknown")
+  T.eq(verdict(url .. "elsewhere"), "unknown")
+  T.eq(V.classify({ status = 401, body = '{"error":"key"}' }, nonce, host).result, "unknown")
+  local _, _, second = V.parse_curl_head("HTTP/2 401\n\nHTTP/2 401\nwww-authenticate: Bearer test\n\n")
+  T.eq(second, nil)
+end)
+
 T.test("remote: log masking", function()
   local line = "To authenticate, visit: https://login.tailscale.com/a/abc123def tskey-auth-kAbC-123 token=" .. TOKEN ..
     " nodekey:0123456789abcdef someone@example.com " .. string.rep("ab", 20)

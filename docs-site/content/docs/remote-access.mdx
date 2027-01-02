@@ -174,6 +174,26 @@ Open `https://dash.example.com/` in a private browser window. You must see a Clo
 </Step>
 </Steps>
 
+## Browser sign-in for the mobile app
+
+To open the existing dashboard in a browser, use **Open dashboard in browser** in the app’s network settings. For live data inside the [mobile app](/docs/mobile), enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) on the self-hosted application protecting the entire dashboard hostname.
+
+### Set up from the phone
+
+The automatic option is limited to approved builds and accounts during testing. When adding a protected tunnel, tap **Sign in and connect**. If **Set up browser sign-in** appears, check the hostname before continuing. Select one account you manage. The permission allows reading account settings and editing protected apps across that account. Only approve it on a trusted phone. Regular sign-in and read-only pairing never need that permission.
+
+Lookout checks for an app matching that exact hostname. It leaves legacy policies and shared apps for manual setup. Check any separate wildcard or path rules yourself. It requests removal of setup access before starting ordinary sign-in. If setup is interrupted or removal fails, open [Manage OAuth authorizations](https://dash.cloudflare.com/?to=/profile/access-management/authorization) in your profile and revoke Lookout’s setup access. If you see a warning about unverified changes, check the app settings and policy before retrying.
+
+### Set up manually
+
+Use these steps if you prefer to make the change yourself, if the hostname shares its configuration with other apps, or if automatic setup is unavailable.
+
+1. Open **Zero Trust → Access controls → Applications**. Edit your dashboard application.
+2. In **Advanced settings**, enable Managed OAuth and dynamic client registration. Allow the exact redirect URI `dev.rohitm.lookout://oauth/callback`. The pairing dialog also provides a copy button.
+3. Keep your existing access policy. Save and choose **Sign in with browser** on the phone. After your identity check, the browser returns you to Lookout.
+
+The app refreshes the session when possible. Only the router needs the tunnel token. If your router cannot read the sign-in challenge, the dashboard check may remain inconclusive. Verify the policy separately and keep protection enabled.
+
 ## Performance over Cloudflare Tunnel
 
 Lookout automatically optimizes remote dashboard traffic across the tunnel:

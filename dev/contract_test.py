@@ -114,7 +114,15 @@ def main(argv):
         elif auth == 'setup':
             st, _, cks = call({'method': 'POST', 'path': '/api/setup/claim', 'body': {'token': '<code>'}})
             cookie = (cks[0] if cks else '').split(';')[0]
-        status, raw, cookies = call(ex['request'], cookie)
+        req = ex['request']
+        if req.get('body') == {'code': '<invite>'}:
+            st, data, _ = call({'method': 'POST', 'query': 'op=mobile_invite', 'body': {}}, f'lookout_key={mock.KEY}')
+            assert st == 200, 'could not create invitation'
+            req = {**req, 'body': {'code': json.loads(data)['code']}}
+            if given.get('spent'):
+                st, _, _ = call(req)
+                assert st == 200, 'could not redeem invitation'
+        status, raw, cookies = call(req, cookie)
         why = None
         if status != ex['reply']['status']: why = f'status: want {ex["reply"]["status"]}, got {status} {raw[:200]!r}'
         elif 'body' in ex['reply']:

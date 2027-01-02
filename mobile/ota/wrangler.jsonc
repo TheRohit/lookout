@@ -1,0 +1,10 @@
+{
+  "name": "lookout-mobile-updates",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "routes": ["lookout.rohitm.dev/mobile/updates*"],
+  "r2_buckets": [{ "binding": "UPDATES", "bucket_name": "lookout-mobile-updates" }]
+}

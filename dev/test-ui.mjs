@@ -914,6 +914,37 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
   check(`ui: ${f} parses`, err, "");
 }
 
+/* ---------- Remote access: the scanner gets a single, usable origin ---------- */
+{
+  const remote = read("router/www/remote.js");
+  const routes = vm.runInNewContext(remote.slice(remote.indexOf("function phoneRoutes("), remote.indexOf("const phoneDlg =")) + "phoneRoutes", { URL });
+  const cf = { state: "running", hostname: "router.example.com", verified: true };
+  const ts = { state: "running", url: "https://router.home.ts.net/" };
+  const local = "http://192.168.1.1:8080", tunnel = { origin: "https://router.example.com", via: "cloudflare" };
+  const vpn = { origin: "https://router.home.ts.net", via: "tailscale" };
+  const st = { cloudflare: cf, tailscale: ts };
+  check("pair: prefer a protected tunnel, then VPN, then private HTTP", routes(st, local),
+    [tunnel, vpn, { origin: local, via: "local" }]);
+  check("pair: opening the dashboard over VPN does not duplicate it", routes(st, ts.url), [tunnel, vpn]);
+  check("pair: an unverified tunnel is never treated as local", routes({ cloudflare: { ...cf, verified: false } }, tunnel.origin), []);
+  check("pair: reject public cleartext, a lookalike VPN host and credentials", routes({
+    tailscale: { ...ts, url: "https://router.ts.net.example.org" },
+    cloudflare: { ...cf, hostname: "user:password@host.example.org" },
+  }, "http://192.168.example.com"), []);
+  // Use a public HTTP page when testing remote offers, so no local fallback can pass.
+  for (const [via, origin, valid] of json("tests/fixtures/mobile-origins.json")) {
+    const status = via === "cloudflare" ? { cloudflare: { ...cf, hostname: origin.slice("https://".length) } }
+                 : via === "tailscale" ? { tailscale: { ...ts, url: origin } } : {};
+    check(`pair: ${via} ${origin}`, routes(status, via === "local" ? origin : "http://example.org"),
+      valid ? [{ origin, via }] : []);
+  }
+  const qr = vm.runInNewContext(read("router/www/qrcode.js") + "\nqrcode(0, 'M')");
+  qr.addData(JSON.stringify({ lookout: 1, ...tunnel, code: "a".repeat(32) }));
+  qr.make();
+  ok("pair: local QR encoder renders a scalable vector without the literal code", qr.getModuleCount() > 0 &&
+    /^<svg/.test(qr.createSvgTag({ scalable: true })) && !qr.createSvgTag().includes("a".repeat(32)));
+}
+
 /* ---------- model.js: the state document's delta, against the collector's own run ---------- */
 {
   const M = page(["model.js"]).LOOKOUT_MODEL;

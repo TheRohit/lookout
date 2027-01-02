@@ -254,7 +254,7 @@ function M.writef_if_changed(p, d)
   return ok
 end
 -- Open exclusively with mode 0600 from the first byte, without a shell or a reopen.
-function M.writef_private(p, d)
+function M.writef_private(p, d, exclusive)
   p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end
   cache_drop(p)
@@ -275,7 +275,13 @@ function M.writef_private(p, d)
   if f.writeall then wrote = f:writeall(d)
   else wrote = (f:write(d) == #d) end
   local closed = f:close()
-  if not wrote or not closed or not os.rename(t, p) then fs.unlink(t); return false end
+  if not wrote or not closed then fs.unlink(t); return false end
+  -- Publish a new secret only if no concurrent writer already created it.
+  if exclusive then
+    local linked = fs.link(t, p)
+    fs.unlink(t)
+    if not linked then return false end
+  elseif not os.rename(t, p) then fs.unlink(t); return false end
   account(p, #d); return true
 end
 -- Non-blocking kernel advisory lock (POSIX lockf via nixio): released automatically by the kernel
@@ -354,6 +360,10 @@ function M.dirkb(p)
     for n in it do local x = fs.lstat(d .. "/" .. n); if x then if x.type == "dir" then walk(d .. "/" .. n) else tot = tot + (x.size or 0) end end end
   end
   walk(p); return math.floor(tot / 1024)
+end
+function M.mkdir_private(dir)
+  if not own(dir) or rd(dir) ~= dir then return false end
+  return fs.mkdir(dir, "rwx------")
 end
 -- mkdir -p for each dir (redirected like every path). Live: nixio's mkdirr, no shell (a name with a
 -- space or a quote stays one name) and no fork; replay keeps the `mkdir -p <dirs>` exec the traces hold.

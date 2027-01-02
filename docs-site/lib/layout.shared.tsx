@@ -41,6 +41,7 @@ export function baseOptions(): BaseLayoutProps {
         url: '/docs',
         active: 'nested-url',
       },
+      { text: 'Mobile app', url: '/download', active: 'url' },
       {
         text: 'Releases',
         url: `https://github.com/${gitConfig.user}/${gitConfig.repo}/releases`,

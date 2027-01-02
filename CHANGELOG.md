@@ -3,6 +3,50 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+- **Mobile reconnects** keep the last reading and chart visible across restarts. The app shows how old the reading is, offers **Retry** if the connection fails and uses placeholders on first load.
+
+- **Mobile reliability** keeps old reports and confirmations from carrying over after a reconnect. Channels follows a Wi-Fi change through a lost reply. The download page and phone check the same approved build for each platform.
+
+- **Mobile** keeps saved networks consistent after interrupted edits, recognizes pasted pairing keys as read-only and waits for current settings after switching connections. On tablets, device details stay below the navigation bar.
+
+- **Mobile setup** now shows Tailscale and Cloudflare Tunnel by name when adding or managing a network.
+
+- **More** now puts Appearance and App updates first, even when the router is offline. Open Router settings, History and storage, and Router updates directly under Administration.
+
+- **Mobile navigation** groups device details into Overview, Activity and Controls. Switch tabs without losing your place in Performance and daily reports on phones. Android headers now match the page background without a shadow. Keyboard focus on Home moves from internet status to the time range menu. Tab underlines stay even in dark mode.
+
+- **Mobile diagnostics** adds live app and site speeds, device history and logs, packet capture, daily usage exports, Wi-Fi retries, port forwarding warnings and more detail about memory and access points. The app also lets you choose a home country and appearance, check an external DNS blocker and manage local history.
+
+- **Mobile navigation** removes repeated menus, clears old filters when opening the full device list and returns you to the report you opened after adding a dashboard key.
+
+- **Mobile downloads** adds a phone setup page, release packaging and signed over-the-air fixes for compatible builds. Check for a newer mobile version separately from router updates in More.
+
+- **Protected tunnel setup** can help an account owner enable browser sign-in for a single dashboard in a supported mobile build. The phone asks before requesting setup access and requests its removal after the check. Manual setup remains available.
+
+- **Mobile preview** lets you monitor a router at home or away. Pair a phone with a
+  one-time code for read-only access, or enter the dashboard key to manage devices,
+  review release notes and install Lookout updates. Switch saved networks and add
+  another with **+**. Revoke paired phones from Remote access.
+- The launch screen follows your light or dark appearance. On **Connect to Lookout**,
+  scan a pairing code or use your key over home Wi-Fi, a private VPN or a protected
+  tunnel. A single HTTPS address connects without a separate review screen.
+- Segmented meters show app usage, traffic shares, Wi-Fi readings, DNS blocking
+  and router capacity.
+- Small transfers on mobile now read **&lt;0.01 Mbps**. Android controls for alerts,
+  device editing and reports have larger touch targets. Device details leave room
+  for the gesture bar, and search stays visible in dark mode.
+- Mobile now requests just the changes between readings when available. Edit device
+  types and pictures, inspect live and saved connections, and share reports for up
+  to a year of recorded history. On iPad and Android tablets, the dashboard and
+  reports use two columns when space allows. Devices keeps the selected device beside the list.
+- Manage sync destinations, existing VPN connections, Wi-Fi channels, access point
+  sharing, DNS and performance monitoring on mobile. Pair another phone, check
+  tunnel sign-in and erase a device’s local history with an administrator key.
+- **Roaming today** opens a timeline of moves between access points. The mobile
+  app also has clearer chart labels and a menu for each saved coverage room.
+
 ## 2.1.1: steady collector memory
 
 ### Fixed

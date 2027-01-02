@@ -3121,6 +3121,14 @@ handler in a coroutine of its own, its yields passed up).
 - **What did not move**: the generic tarball still starts uhttpd when the firmware has it (with
   `api-cgi`), else `tcpsvd` + `httpd.lua`; the Airtel tarball is unchanged.
 
+The phone keeps one raw state document for the active route. In
+`mobile/src/transport/`, `index.ts` negotiates revisions and `delta.ts` applies changes
+without mutating the previous document. A mismatched patch triggers one full read
+within the same request deadline. A route change, manual refresh or session reset
+requires a new baseline. The API adds the viewer identity independently, so the phone
+periodically requests a full refresh. The mobile tests replay the same captured
+`tests/fixtures/delta/steps.json` used to verify the collector protocol.
+
 **The delta** (`lib/lookout/live_state.lua`). The encoder keeps each top-level value and each
 member of `devices` and `offline` as its own JSON fragment. Lua interns strings, so comparing
 this tick's fragments with the last tick's is a pointer comparison, and what differs is the
@@ -3426,3 +3434,176 @@ to the download branch.
 Bring changes from `main` into `staging` by merging. Keep the branch history so
 the tested changes can be merged back after hardware verification. The manual
 Release workflow only publishes from `main`. Its stable downloads use `dist`.
+
+## Mobile preview
+
+The [mobile project](../mobile/README.md) is independent of the packaged dashboard.
+The phone's roaming list uses the retained `roams` tuples of online and offline
+devices and the router's `roaming.since` boundary. Activity groups quick moves
+and limits repeated entries, so counting its lines would underreport roaming.
+Only the router's `roaming.moves` is the full count for the day.
+Root stack screens and the native tab container measure the content area inside navigation.
+Edit sheets and device details supply their own measured width. In split view
+the device header and section controls share the top safe area. The two columns
+share the space left after the page margins and gutter. Give charts the measured
+column width so a rotation cannot push the other column off screen. Switch to
+one column in narrow windows or at large text sizes. The selected device is
+keyed by MAC across changes to the window and device order.
+
+The phone reads schema 2 through the existing state endpoint. The five main tabs
+share a single network reader. The VPN picker dismisses to the existing Devices
+tab. Explicit requests for the full list reset filters, while closing a device
+sheet preserves them. Saving the current profile returns to the requesting
+screen. Selecting a different profile dismisses details from the old router.
+Detail reports load on demand. With an administrative
+profile, `mobile/src/transport/admin.ts` binds dashboard reads and writes to the route
+of the latest valid snapshot. It waits for queued action results by ID. Failed POSTs
+are never retried or sent on another route. Switching routers or leaving the foreground
+cancels pending reads and commands. The paired token
+continues to authorize only state, including when passed in manually. A single foreground session
+owns the current request, cancellation and timer. Revisions and the event cache are local to
+a transport. Switching profiles discards that transport. Native routing never needs a device
+address or credential in a link. Use `dev/mock.py` on the simulator host for UI tests.
+The native launch screen stays up until the profile store resolves or offers
+a retry after five seconds. It never waits for a network request. Welcome routes
+pass only a connection type to the form. A single new HTTPS origin is shown
+inline before the user submits. Edits, multiple addresses and HTTP go through
+review. Only the selected route is checked before saving. The scanner requests
+camera access on first entry and still requires confirmation before redemption.
+
+The Networks sheet lists saved profiles and keeps both setup methods in the plus menu.
+An old sample selection resolves to the first saved profile or returns to onboarding
+if none exists. Failed keychain reads are retried without writing an empty index.
+
+Only the saved network library assembles a new list. Each save takes a selection,
+removal or profile edit against the revision that the screen opened. A committed
+revision invalidates older callbacks even if the number of networks is unchanged.
+The saved network index maps the ordered list to immutable storage references.
+Old references are profile IDs. New records use fresh IDs and a journal of
+unreferenced records. Swapping the index commits an edit. Cleanup can retry
+after a restart without restoring a removed connection. Loading a legacy
+profile converts its credentials to either a dashboard key or read-only
+tokens keyed by origin. Synthetic responses live in test fixtures.
+
+While the first poll runs, the session can restore a read-only preview from
+`connection/reading-cache.ts`. One encrypted file per immutable profile reference
+lives in the OS cache. AES-GCM binds the format and reference to the ciphertext.
+The encryption key lives in device-only secure storage. The preview omits detailed
+activity, expires on read after 24 hours and is capped at 512 KiB. Write at most
+once a minute during polling, flush changes on pause and invalidate on privacy
+changes, erase, credential errors or retirement of the profile. A revision check
+prevents late file writes after invalidation. Never pass a restored reading to
+the transport as a revision or use it to authorize a request. A fast response
+marked stale stays stale across unchanged polls until the collector advances.
+
+The session assigns a scope to each uninterrupted series of fresh readings.
+A pause, reset, erase, stale snapshot or route change ends that scope. Returning
+to the same address starts another scope. Reports discard replies from the old
+one. A native confirmation is single use and expires on blur or loss of scope.
+Dashboard actions and sync share the same confirmation flow. A migration asks
+again before sending the second command. Channel recovery keeps one change in
+flight per saved profile and remembers the return choice for each radio band.
+The exchange in `mobile/src/transport/exchange.ts` classifies login pages and
+redirects for state, administrative requests and pairing. Pairing sends no
+dashboard cookie. The shared pairing cases are in `tests/contract/mobile.json`
+and `tests/fixtures/mobile-origins.json`.
+
+Report queries share one lifecycle in `mobile/src/network/report.ts`. A change
+of route, source, readiness or retry invalidates the previous response and its
+pending confirmations. The transport and session share command policies in
+`mobile/src/transport/operations.ts`, including family-specific errors, response
+shapes and whether to refresh or invalidate the live snapshot.
+
+Administrative actions use an explicit allowlist. For a 202 with `queued` the
+phone follows `op=result`. For a VPN or remote service job it follows the returned
+ID at `/api/remote/job` and waits for a terminal result. Only the local route can
+start, stop or verify remote services. No action is replayed after a disconnect.
+Channel changes keep a session-only return choice after an uncertain reply.
+Sync tests can fail with HTTP 200, and a migration request is a separate consent,
+so neither response is treated as a saved destination.
+
+Activity merges readings in the session, retaining at most 2,000 events. A shorter
+log replaces it and a history erase discards the previous reading, including on
+partial failure. The `events` endpoint is a stream of state changes, not a paged
+event history. The mobile pairing screen encodes the same four fields as the
+dashboard. A regression test decodes the generated QR with the dashboard decoder.
+
+The Lookout update sheet uses `update_check` and `update_install` on the administrative
+connection. It rechecks the confirmed version and `install.can` before posting because
+the install endpoint takes no target argument. While visible it polls `update` through
+the restart. A failed job takes precedence over a changed version file. Missing write
+acknowledgements trigger read-only verification. Use `--update=available` to simulate
+the restart, `--update=failed` or `--update=rolledback` to inspect errors.
+
+The Devices breakdown divides measured download plus upload rates among non-private
+clients with traffic. Its denominator is independent of the router WAN rate.
+`mobile/src/model/volume.ts` converts completed history samples from Mbps to approximate
+bytes at the collector's fixed intervals. The header keeps the router's reported totals,
+including the open interval. Daily app accounting stays separate. Wi-Fi reads the cached
+channel survey when authorized and can place local channels using the snapshot alone.
+
+`router/lib/lookout/mobile.lua` adds three JSON POST operations on `/api/x` after setup.
+The dashboard key authorizes `mobile_invite` and `mobile_revoke`. An invitation returns
+`{code}`. The dashboard encodes `{lookout:1, origin, via, code}` locally. `mobile_pair` takes
+`{code}`, consumes the matching temporary file with unlink and returns `{key}`. That key is
+accepted in the key cookie only for GET state. Revoke rotates the signing key. Both
+credentials and invitations are bound to the dashboard key. No phone list is stored.
+
+Invitations use the web user's private RAM directory under `websetup`. The persistent signer
+uses a private `mobile` directory below `/etc/lookout` for packages or below the installation
+directory for standalone installs. The filesystem needs Unix permissions and hard links.
+The mock implements the same exchange in memory. See `tests/unit/mobile_test.lua` for scope,
+expiry, rotation and concurrency checks. A matching 401 discovery challenge is now an
+additional positive result for the protected tunnel check when response headers are available.
+
+Mobile account setup lives in `mobile/src/access/setup.ts` and is separate from the
+saved per-host grants in `oauth.ts`. Only new manual tunnel connections can request
+management access. The setup client uses a verified HTTPS return path. Native link
+associations and the inert fallback response live in `mobile/callback/`. See
+`mobile/ACCESS.md` before changing callback routing, scopes or signing identities.
+
+The docs app at `/download` and the phone's manual check read the same
+`/mobile/updates/latest/{android,ios}` versions separately from router releases.
+`mobile/ota/promote.mjs` verifies a published `mobile-vX.Y.Z` file and its
+checksum against the reviewed digest before selecting it for one platform.
+A missing version leaves compatible signed updates available. The worker in `mobile/ota/`
+serves content-addressed files and a signed manifest per native runtime from a
+private bucket. The signing key stays outside the site, worker and repo. See
+`mobile/RELEASE.md` for distribution, version changes and recovery.
+
+### Mobile diagnostic data
+
+Device details open at full height. The section selector stays above independent
+scroll views in device details, Performance and phone-sized daily reports.
+`TabbedPage` mounts a section on first visit and retains it until the screen closes.
+Only the active section accepts taps, accessibility focus and scroll-to-top.
+Charts and the date strip reserve horizontal gestures for scrubbing and scrolling.
+Wide daily reports keep the date chart and device list side by side.
+
+More keeps Appearance and App updates independent of the router snapshot. The
+app update row is only available when the build supports updates. Router settings,
+History and storage and Router updates open directly from Administration. Paired
+connections cannot open Router updates through the list, search or a direct link.
+
+The root stack and each tab stack set the header background to `p.bg` and disable
+the header shadow. Otherwise Android uses the card color above the page. Modals
+with a sheet background use `p.sheet` for their visible Android headers.
+Keep the Android menu button outside the native popup host so it follows the
+screen’s normal focus order. Draw one line under the tab row and overlay the
+selected segment so press feedback cannot change the line’s thickness.
+
+The phone separates active app and site connections from recent DNS lookups. Rates
+are matched by name and kind. Private rows omit these details. Wi-Fi retry buckets
+count devices, while the trend uses a bounded window of observations. Access point
+clients can supply retry readings even when the main router cannot.
+
+Daily device transfers come from the selected day on demand. CSV shares exclude
+unknown and private clients. The period JSON export includes network totals,
+checks and outages only. The country override is local to each saved profile.
+The appearance preference applies across profiles on the device.
+
+Packet capture uses the existing administrator action and a separate bounded
+binary read for the same device. A change of route, address or privacy state
+invalidates the download. Access point discovery never sends credentials to a
+discovered URL. The external DNS login requires a secure dashboard connection.
+Local history erasure suspends state polling while the router rebuilds its state.

@@ -1,0 +1,94 @@
+{
+  "expo": {
+    "name": "Lookout",
+    "slug": "lookout",
+    "version": "0.1.1",
+    "updates": {
+      "url": "https://lookout.rohitm.dev/mobile/updates",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./ota/certs/update.crt",
+      "codeSigningMetadata": { "keyid": "main", "alg": "rsa-v1_5-sha256" }
+    },
+    "scheme": "dev.rohitm.lookout",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "runtimeVersion": "ios-0.1.1",
+      "buildNumber": "2",
+      "bundleIdentifier": "dev.rohitm.lookout",
+      "supportsTablet": true,
+      "associatedDomains": ["webcredentials:lookout.rohitm.dev"],
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Lookout connects to your router to show network traffic, devices and Wi-Fi signal.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "runtimeVersion": "android-0.1.1",
+      "versionCode": 2,
+      "package": "dev.rohitm.lookout",
+      "allowBackup": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "lookout.rohitm.dev",
+              "path": "/oauth/cloudflare/callback"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Scan the pairing code shown by your Lookout dashboard.",
+          "microphonePermission": false,
+          "photosPermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F5F5F6",
+          "dark": { "backgroundColor": "#000000" },
+          "image": "./assets/splash.png",
+          "imageWidth": 88
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan the pairing code shown by your Lookout dashboard.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-sharing"
+    ],
+    "experiments": {
+      "reactCompiler": true
+    },
+    "icon": "./assets/icon.png"
+  }
+}

@@ -152,7 +152,7 @@ clears it, and every POST needs the X-Lookout: 1 header
 or a JSON content type. The LuCI hand-off code is
 00000000000000000000000000000000 (once per mock start): open /#luci=<that>.
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
-import json, random, re, time, math, os, sys, hashlib
+import json, random, re, time, math, os, sys, hashlib, secrets, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -160,6 +160,28 @@ from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
+PHONE_CODES, PHONE_KEYS, PHONE_LOCK = {}, set(), threading.Lock()
+
+def phone_access(op, body):
+    # As in mobile.lua, an invite is consumed atomically, even across concurrent requests.
+    with PHONE_LOCK:
+        now = time.monotonic()
+        for code in list(PHONE_CODES):
+            if PHONE_CODES[code] <= now: del PHONE_CODES[code]
+        if op == 'mobile_invite':
+            code = secrets.token_hex(16)
+            PHONE_CODES[code] = now + 60
+            return 200, {'code': code}
+        if op == 'mobile_pair':
+            code = body.get('code') if isinstance(body, dict) else None
+            if not isinstance(code, str) or not PHONE_CODES.pop(code, None): return 401, {'error': 'code'}
+            token = 'm.' + secrets.token_hex(16) + '.' + secrets.token_hex(32)
+            PHONE_KEYS.add(token)
+            return 200, {'key': token}
+        PHONE_CODES.clear()
+        PHONE_KEYS.clear()
+        return 200, {'ok': True}
+
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
 SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'adguard-interrupted', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
 SWITCHES.append('dns-silent')
@@ -1382,8 +1404,12 @@ class H(SimpleHTTPRequestHandler):
         for k, v in (extra or {}).items(): self.send_header(k, v)
         self.end_headers(); self.wfile.write(b)
     def auth(self):
-        ck = self.headers.get('Cookie', '')
-        return f'lookout_key={KEY}' in ck or f'nd_key={KEY}' in ck  # nd_key: rename-shim, one release
+        cookies = {part.strip() for part in self.headers.get('Cookie', '').split(';')}
+        return f'lookout_key={KEY}' in cookies or f'nd_key={KEY}' in cookies  # nd_key: rename-shim, one release
+    def paired(self):
+        with PHONE_LOCK:
+            return any(part.strip().partition('=')[0] == 'lookout_key' and part.partition('=')[2] in PHONE_KEYS
+                       for part in self.headers.get('Cookie', '').split(';'))
     def route(self, method):
         u = urlparse(self.path)
         if u.path.startswith('/lt/'):   # stands in for the history Worker (worker/src/index.ts)
@@ -1435,7 +1461,15 @@ class H(SimpleHTTPRequestHandler):
             if body.get('handoff') == HANDOFF[0]: HANDOFF[0] = ''
             if not ok: time.sleep(1); return self.j(401, {'error': 'key'})
             return self.j(200, {'ok': True}, {'Set-Cookie': f'lookout_key={KEY}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'})
-        if not self.auth(): return self.j(401, {'error': 'key'})
+        if op in ('mobile_invite', 'mobile_revoke', 'mobile_pair'):
+            if op != 'mobile_pair' and not self.auth(): return self.j(401, {'error': 'key'})
+            if method != 'POST': return self.j(405, {'error': 'POST required'})
+            n = int(self.headers.get('Content-Length', 0) or 0)
+            try: body = json.loads(self.rfile.read(n) or b'{}')
+            except ValueError: return self.j(400, {'error': 'json'})
+            return self.j(*phone_access(op, body))
+        if not self.auth() and not (op == 'state' and method == 'GET' and self.paired()):
+            return self.j(401, {'error': 'key'})
         if op == 'result':   # a queued write's outcome (--queue)
             i = q.get('id', [''])[0]
             if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', i): return self.j(400, {'error': 'id'})

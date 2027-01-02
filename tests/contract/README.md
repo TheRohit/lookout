@@ -1,17 +1,22 @@
 # API contract
 
-Recorded requests and replies for every call the pages make, by API: `api.json` (`/api/x`,
-router/api.lua), `setup.json` (`/api/setup/<name>`, setup_api.lua) and `remote.json`
-(`/api/remote/<name>`, remote/api.lua). Errors are recorded as carefully as successes: validation
-refusals (`400 { error: "domain" }`), `202 { queued }` and `op=result`, sign-in (`401`), the
-setup and remote replies.
+The contract records requests and replies for dashboard and phone calls. `api.json` covers
+`/api/x` (`router/api.lua`), with phone pairing on that endpoint in `mobile.json`.
+`setup.json` covers `/api/setup/<name>` (`setup_api.lua`) and `remote.json` covers
+`/api/remote/<name>` (`remote/api.lua`). Examples include validation refusals, queued
+responses and results, and sign-in errors.
 
-Two adapters answer this contract, and two tests hold them to it:
+Two adapters answer this contract. Both run the same examples.
 
 - `tests/unit/contract_test.lua` replays every example against the real `api.lua`, run as uhttpd
   runs it (CGI environment), in the OpenWrt test images (`dev/test.sh contract`).
 - `dev/contract_test.py` replays the same examples against `dev/mock.py` (with `mock_setup.py`,
   `mock_remote.py`, `mock_sync.py` and `mock_spool.py`) on the Mac (`dev/test.sh` runs it).
+
+The phone integration test (`cd mobile && npm run test:router`) compares the requests and
+responses for invitation, first and repeated redemption, and revocation with `mobile.json`.
+It also checks that revocation ends the phone's state access. The dashboard and phone
+independently test the valid and rejected origins in `tests/fixtures/mobile-origins.json`.
 
 When the router's answer changes, change the example and both tests say which adapter is behind.
 A new call gets an example here before the mock answers it. `python3 dev/contract_test.py
@@ -31,6 +36,7 @@ Lua test prints the real replies.
 
 | key | router (contract_test.lua) | mock (contract_test.py) |
 | --- | --- | --- |
+| `spent: true` | redeem `<invite>` once before the request | same |
 | `setup: "new"` | setup state new, a setup code | `--setup jio` |
 | `queue: true` | unprivileged: writes go through the spool and answer 202 at once | `--queue` |
 | `empty: true` | no state, insights, day or doctor files | `--empty` |
@@ -44,7 +50,8 @@ The mock runs as `--device generic` unless `profile` says otherwise.
 `request`: `method` (GET), `path` (`/api/x`), `query`, `headers` (a POST gets
 `Content-Type: application/json` unless `headers` is given), `body` (JSON; `<key>` and `<code>` become
 the adapter's dashboard key and setup code), `auth`: `"key"` (the dashboard cookie) or `"setup"` (a
-setup session, claimed with the setup code first; needs `setup: "new"`).
+setup session, claimed with the setup code first; needs `setup: "new"`). For a request body of
+`{"code": "<invite>"}` each adapter obtains a fresh code from `mobile_invite` on that router.
 
 `reply`: `status`, `body` (a pattern, below), `cookies` (every `Set-Cookie`, in order; `<value>`
 stands for the cookie's value).

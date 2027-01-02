@@ -119,6 +119,7 @@ function setupForm(k) {
     if (R.opt.tailscale.expose === 'bind') h += note('off', "The dashboard will use the " + L.box() + "'s Tailscale address", 'Sharing over HTTPS didn\'t work on this ' + L.box() + ', so the dashboard listens on its Tailscale address instead, behind a firewall zone.');
   } else {
     h += `<form class="rform" data-rform="cf" novalidate>
+      <a class="rlink" href="https://dash.cloudflare.com/?to=/:account/tunnels" target="_blank" rel="noopener noreferrer">Open tunnels in browser</a>
       <label class="rlab" for="rHost">Public hostname</label><input class="xin" id="rHost" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="home.example.com" value="${esc(R.opt.cloudflare.hostname)}" aria-describedby="rHostH">
       <small class="note" id="rHostH">The address you added to this tunnel under Public hostnames, pointing to http://localhost:${esc(obj(R.st).port || 8080)}.</small>
       <label class="rlab" for="rTok">Tunnel token</label><input class="xin mono" id="rTok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="eyJ…" aria-describedby="rTokH">
@@ -258,6 +259,121 @@ function card(k) {
 // the state pill only when there is a state to report: a service that is not set up says so with its Set up button
 const wrap = (k, l, body) => `<section class="card2 rcard" id="rc-${k}" aria-labelledby="rh-${k}"><div class="th">${mark(k, 18, 'rico')}<h2 id="rh-${k}">${NAME[k]}</h2>${l[1] === 'Not set up' ? '' : `<div class="r">${pill(l[0], l[1])}</div>`}</div>${body}</section>`;
 
+/* ---------- read-only phone access ---------- */
+function phoneRoutes(st, current) {
+  const routes = [];
+  function add(via, address) {
+    let u;
+    try { u = new URL(address); } catch (_) { return; }
+    if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return;
+    if (u.port === '0' || (!u.hostname.startsWith('[') && u.hostname.split('.').some(
+        label => !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))) return;
+    if (via === 'local') {
+      if (u.protocol !== 'https:' && !(u.protocol === 'http:' &&
+          /^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[f[cd][\da-f]{2}:|\[::1\])/.test(u.hostname) &&
+          (/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname.startsWith('[')))) return;
+    } else if (u.protocol !== 'https:' || u.port ||
+               !/^[a-z0-9.-]+\.[a-z][a-z0-9-]+$/.test(u.hostname) || u.hostname.endsWith('.trycloudflare.com') ||
+               (via === 'tailscale' && !u.hostname.endsWith('.ts.net'))) return;
+    if (!routes.some(r => r.origin === u.origin)) routes.push({ origin: u.origin, via });
+  }
+  const cf = st.cloudflare || {}, ts = st.tailscale || {};
+  if (cf.state === 'running' && cf.verified && cf.hostname) add('cloudflare', 'https://' + cf.hostname);
+  if (ts.state === 'running' && ts.url) add('tailscale', ts.url);
+  const here = new URL(current);
+  // Never offer the known tunnel address as an unprotected local fallback.
+  if (here.hostname !== (cf.hostname || '').toLowerCase()) add(here.hostname.endsWith('.ts.net') ? 'tailscale' : 'local', here.origin);
+  return routes;
+}
+const phoneDlg = $('phoneDlg'), show = $('phoneShow'), address = $('phoneAddress');
+let inviteTimer, inviteSerial = 0;
+function hideCode(message = '') {
+  clearTimeout(inviteTimer); inviteSerial++;
+  $('phoneCode').replaceChildren();
+  $('phoneStatus').textContent = message;
+  show.hidden = false; show.disabled = !address.value;
+}
+function pairingHint() {
+  hideCode();
+  const via = address.selectedOptions[0]?.dataset.via;
+  $('phoneSetup').hidden = via !== 'cloudflare';
+  $('phoneSetup').open = false;
+  $('phoneNote').textContent = !via ? 'Open the dashboard at a private IP address or use a protected remote address.'
+    : via === 'cloudflare' ? 'Your phone will ask you to sign in through the tunnel.'
+    : via === 'tailscale' ? 'Connect your phone to the same private network before scanning.'
+    : address.value.startsWith('http:') ? 'Use only your own Wi-Fi. This connection is unencrypted.'
+    : 'Make sure your phone can reach this address.';
+}
+$('phonePair').onclick = () => {
+  if (document.documentElement.classList.contains('redact')) return toast('Turn off redaction before pairing a phone.');
+  const routes = phoneRoutes(R.st, location.origin);
+  address.replaceChildren();
+  for (const { origin, via } of routes) {
+    const opt = new Option(new URL(origin).host, origin);
+    opt.dataset.via = via;
+    address.add(opt);
+  }
+  address.disabled = !routes.length;
+  pairingHint();
+  phoneDlg.showModal();
+  privacy.observe($('v-remote'), { attributes: true, attributeFilter: ['class'] });
+  privacy.observe($('keybox'), { attributes: true, attributeFilter: ['hidden'] });
+};
+$('phoneCopy').onclick = () => window.LOOKOUT_KIT.copyText($('phoneRedirect').textContent);
+address.onchange = pairingHint;
+const privacy = new MutationObserver(() => { if (!open() || !$('keybox').hidden) phoneDlg.close(); });
+phoneDlg.onclose = () => { privacy.disconnect(); hideCode(); address.replaceChildren(); };
+window.addEventListener('pagehide', () => phoneDlg.close());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && phoneDlg.open) hideCode();
+});
+function loadQr() {
+  if (window.qrcode) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.onload = resolve;
+    script.onerror = reject;
+    script.src = $('lkLazy').content.querySelector('[data-phone]').src;
+    document.head.appendChild(script);
+  });
+}
+show.onclick = async () => {
+  const serial = ++inviteSerial, origin = address.value, via = address.selectedOptions[0]?.dataset.via;
+  const current = () => serial === inviteSerial && phoneDlg.open && open() && !document.hidden && $('keybox').hidden;
+  if (!current() || !via) return;
+  show.disabled = true;
+  $('phoneStatus').textContent = 'Creating code…';
+  try {
+    await loadQr();
+    if (!current()) return;
+    const expires = Date.now() + 60000;
+    const { code } = await call('x', 'mobile_invite', {});
+    if (!current()) return;
+    if (!/^[a-f0-9]{32}$/.test(code)) throw Error();
+    const qr = window.qrcode(0, 'M');
+    qr.addData(JSON.stringify({ lookout: 1, origin, via, code }));
+    qr.make();
+    $('phoneCode').innerHTML = qr.createSvgTag({ scalable: true, title: 'One-time phone pairing code' });
+    show.hidden = true;
+    const remaining = expires - Date.now();
+    if (remaining <= 0) return hideCode('Code expired. Create another to pair your phone.');
+    $('phoneStatus').textContent = 'Use once within a minute. Keep this code private.';
+    inviteTimer = setTimeout(() => hideCode('Code expired. Create another to pair your phone.'), remaining);
+  } catch (err) {
+    if (current()) hideCode(err.kind && err.code !== 'storage' ? say(err) : 'Could not create a code. Check the router and try again.');
+  }
+};
+async function revokePhones() {
+  const ok = await L.ask({ title: 'Revoke paired phones?', body: 'All paired phones will lose access. Unused pairing codes will expire immediately.', ok: 'Revoke access', danger: true });
+  if (!ok) return;
+  try {
+    await call('x', 'mobile_revoke', {});
+    toast('Phone access revoked.');
+  } catch (err) {
+    toast(say(err) || 'Could not revoke phone access.', 'bad');
+  }
+}
+
 /* ---------- page ---------- */
 function paint(force) {
   const body = $('remoteBody'); if (!body || !$('v-remote').classList.contains('on')) return;
@@ -269,8 +385,10 @@ function paint(force) {
   const s0 = fid ? a.selectionStart : null, s1 = fid ? a.selectionEnd : null;
   ['rHost', 'rHost2', 'rKey', 'rTok'].forEach(i => { if ($(i)) keepv[i] = $(i).value; });
   const fsel = !fid && a && body.contains(a) && a.dataset && (a.dataset.ract ? `[data-ract="${a.dataset.ract}"][data-rk="${a.dataset.rk}"]` : a.dataset.ropt ? `[data-ropt="${a.dataset.ropt}"]` : a.dataset.rcon ? `[data-rcon="${a.dataset.rcon}"]` : null);
+  $('phonePair').hidden = false;
   body.innerHTML = `<div class="rcols">${card('tailscale')}${card('cloudflare')}</div>
-    <p class="note rfoot">Both keep your dashboard password in front. lookout never opens a port on your internet connection. <a class="rlink" href="${GUIDE}" target="_blank" rel="noopener">Read the remote access guide</a></p>`;
+    <p class="note rfoot">Both keep your dashboard password in front. lookout never opens a port on your internet connection. <a class="rlink" href="${GUIDE}" target="_blank" rel="noopener">Read the remote access guide</a></p>
+    <div class="rbar">${btn('Revoke paired phones…', 'revoke', 'phones', 'ghost danger')}</div>`;
   Object.keys(keepv).forEach(i => { if ($(i)) $(i).value = keepv[i]; });
   if (fid && $(fid)) { $(fid).focus({ preventScroll: true }); try { if (s0 != null) $(fid).setSelectionRange(s0, s1 != null ? s1 : s0); } catch (e) {} }
   else if (fsel) body.querySelector(fsel)?.focus();
@@ -293,6 +411,7 @@ document.addEventListener('click', async e => {
   const t = e.target; if (!t.closest) return;
   const b = t.closest('#remoteBody [data-ract]'); if (!b || b.disabled) return;
   const k = b.dataset.rk, a = b.dataset.ract;
+  if (a === 'revoke') return revokePhones();
   if (a === 'setup') {
     R.open[k] = 'setup'; R.consent[k] = {}; delete R.last[k];
     const s = obj(R.st[k]);

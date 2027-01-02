@@ -6,14 +6,15 @@
 --
 --   redirect to *.cloudflareaccess.com            Access is in front            verified
 --   (or, without curl, the Access login page)
+--   401 Managed OAuth challenge for this host     Access is in front            verified
 --   the nonce comes back                          this router's dashboard is     exposed
 --                                                 reachable from the internet
 --   Cloudflare error (1033/530/502), DNS failure,  the tunnel is not up yet       unreachable
 --   timeout
 --   anything else                                 shown as is                    unknown
 --
---   classify(r, nonce) -> { result, status, location_host, detail }     pure
---   fetch(sys, url, tmp) -> { status, location, body, err }             curl when present (sees the
+--   classify(r, nonce, hostname) -> { result, status, location_host, detail }     pure
+--   fetch(sys, url, tmp) -> { status, location, challenge, body, err }   curl when present (sees the
 --                           redirect without following it), else uclient-fetch (follows it, so the
 --                           Access login page itself is recognised)
 --   check(E, hostname) -> classify(...) plus { nonce }                  writes and removes the nonce file
@@ -29,7 +30,7 @@ end
 
 local function host_of(url) return type(url) == "string" and (url:match("^https?://([^/:?#]+)") or nil) end
 
-function M.classify(r, nonce)
+function M.classify(r, nonce, hostname)
   r = r or {}
   local body = type(r.body) == "string" and r.body:sub(1, 65536) or ""
   local lh = host_of(r.location)
@@ -48,6 +49,15 @@ function M.classify(r, nonce)
      or body:find("Error 1033", 1, true) or body:find("Cloudflare Tunnel error", 1, true) or body:find("Argo Tunnel error", 1, true) then
     out.result = "unreachable"; out.detail = "tunnel"; return out
   end
+  -- A plain 401 can come from lookout itself. Only recognise Access's provider-specific
+  -- discovery challenge for this exact HTTPS hostname. Never follow the advertised URL.
+  if r.status == 401 and r.challenge and r.challenge:lower():match("^bearer%s") then
+    local metadata = r.challenge:match('[%s,]resource_metadata="([^"]+)"')
+    local expected = hostname and ("https://" .. hostname .. "/.well-known/cloudflare-access-protected-resource")
+    out.result = expected and (metadata == expected or metadata == expected .. "/" or metadata == expected .. "/api/remote/probe")
+      and "verified" or "unknown"
+    return out
+  end
   if r.status == 401 or r.status == 403 then
     -- a Cloudflare Access block page (an Access application that denies anonymous visitors)
     if body:find("cloudflareaccess", 1, true) or body:find("Access denied", 1, true) or body:find("cf-access", 1, true) then out.result = "verified"; return out end
@@ -58,9 +68,14 @@ end
 
 -- curl -D - prints every response's headers; only the first one counts (no redirects followed)
 function M.parse_curl_head(text)
-  local status = tonumber((text or ""):match("^HTTP/[%d%.]+%s+(%d+)"))
-  local loc = (text or ""):match("\n[Ll]ocation:%s*([^\r\n]+)")
-  return status, loc
+  local head = (text or ""):match("^(.-)\r?\n\r?\n") or text or ""
+  local status = tonumber(head:match("^HTTP/[%d%.]+%s+(%d+)"))
+  local loc, challenge
+  for name, value in head:gmatch("\n([%w%-]+):[ \t]*([^\r\n]+)") do
+    if name:lower() == "location" then loc = value end
+    if name:lower() == "www-authenticate" then challenge = value end
+  end
+  return status, loc, challenge
 end
 -- uclient-fetch messages (stderr) -> status or error
 function M.parse_uclient(text, rc)
@@ -80,13 +95,13 @@ function M.fetch(sys, url, tmp)
   if curl then
     local head = sys.run("curl -sS -o '" .. tmp .. "' -D - --max-time 15 --proto =https -A lookout-verify '" .. url .. "' 2>&1; echo \"rc=$?\"") or ""
     local rc = tonumber(head:match("rc=(%d+)%s*$"))
-    local status, loc = M.parse_curl_head(head)
+    local status, loc, challenge = M.parse_curl_head(head)
     local body = sys.readf(tmp); sys.remove(tmp)
     if not status then
       local err = rc == 6 and "dns" or rc == 28 and "timeout" or (rc == 7 or rc == 35 or rc == 56) and "connect" or (rc == 60 or rc == 51) and "tls" or "failed"
       return { err = err }
     end
-    return { status = status, location = loc, body = body }
+    return { status = status, location = loc, challenge = challenge, body = body }
   end
   local msg = sys.run("uclient-fetch -T 15 -O '" .. tmp .. "' '" .. url .. "' 2>&1; echo \"rc=$?\"") or ""
   local rc = tonumber(msg:match("rc=(%d+)%s*$"))
@@ -105,7 +120,7 @@ function M.check(E, hostname)
   sys.writef(pf, tostring(sys.time()))
   local r = M.fetch(sys, "https://" .. hostname .. "/api/remote/probe?n=" .. nonce, E.pdir .. "/verify.body")
   sys.remove(pf)
-  local out = M.classify(r, nonce)
+  local out = M.classify(r, nonce, hostname)
   out.checked_at = sys.time()
   return out
 end
