@@ -1,3 +1,4 @@
+import { parseState } from '../model/index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as drain } from 'node:timers/promises'
@@ -257,6 +258,140 @@ test('an uncertain edit refreshes the reading without repeating the command', as
     assert.equal(reads, 2)
     assert.ok(reading.scope)
     assert.notEqual(reading.scope, original)
+  } finally {
+    session.pause()
+  }
+})
+
+test('a restored reading has no route or authority and survives Wi-Fi consent until a fresh reply', async () => {
+  let value: Reading = {}
+  const cache = {
+    load: async () => parseState({ ...snapshot, ts: 10 }),
+    save: async () => {},
+    clear: () => assert.fail('cleared'),
+  }
+  const client = createTransport({ key: 'test', local: '192.168.1.1' }, { fetch: async () => fresh() })
+  const session = new Session(
+    client,
+    (next) => {
+      value = next
+    },
+    cache,
+  )
+  try {
+    session.resume(true, true)
+    await drain()
+    assert.equal(value.error?.code, 'confirm')
+    assert.equal(value.snapshot?.ts, 10)
+    assert.equal(value.preview, true)
+    assert.equal(value.via, undefined)
+    assert.equal(value.scope, undefined)
+    await assert.rejects(
+      session.command({ op: 'erase_history', body: { mac: '02:00:00:00:00:01' } }),
+      /fresh reading/,
+    )
+    session.refresh(true)
+    await drain()
+    assert.equal(value.preview, false)
+    assert.equal(value.snapshot?.ts, 123)
+    assert.ok(value.scope)
+    session.pause()
+    session.resume(true, true)
+    await drain()
+    assert.equal(value.snapshot?.ts, 123)
+    assert.equal(value.scope, undefined)
+  } finally {
+    session.pause()
+  }
+})
+
+test('a slow preview cannot replace a live reading or return after access is revoked', async () => {
+  for (const denied of [false, true]) {
+    let restore!: (s: ReturnType<typeof parseState>) => void
+    let cleared = 0
+    const cache = {
+      load: () =>
+        new Promise<ReturnType<typeof parseState>>((resolve) => {
+          restore = resolve
+        }),
+      save: async () => {},
+      clear: () => {
+        cleared++
+      },
+    }
+    const client = createTransport(
+      { key: 'test', tailscale: vpn },
+      { fetch: async () => (denied ? Response.json({ error: 'key' }, { status: 401 }) : fresh()) },
+    )
+    let value: Reading = {}
+    const session = new Session(
+      client,
+      (next) => {
+        value = next
+      },
+      cache,
+    )
+    try {
+      session.resume(false, true)
+      await drain()
+      restore(parseState({ ...snapshot, ts: 1 }))
+      await drain()
+      assert.equal(value.snapshot?.ts, denied ? undefined : 123)
+      assert.equal(cleared, denied ? 1 : 0)
+    } finally {
+      session.pause()
+    }
+  }
+})
+
+test('an offline cold start restores only a preview and a history erase clears persistence before POST', async () => {
+  let cleared = false
+  let writes = 0
+  const cache = {
+    load: async () => parseState({ ...snapshot, ts: 7 }),
+    save: async () => {
+      writes++
+    },
+    clear: () => {
+      cleared = true
+    },
+  }
+  const client = createTransport(
+    { key: 'test', tailscale: vpn },
+    {
+      fetch: async (_, init) => {
+        if (init.method === 'POST') {
+          assert.ok(cleared)
+          return Response.json({ ok: true })
+        }
+        return fresh()
+      },
+    },
+  )
+  let value: Reading = {}
+  const session = new Session(
+    client,
+    (next) => {
+      value = next
+    },
+    cache,
+  )
+  try {
+    session.resume(false, false)
+    await drain()
+    assert.equal(value.error?.code, 'offline')
+    assert.equal(value.snapshot?.ts, 7)
+    assert.equal(writes, 0)
+    session.resume(false, true)
+    await drain()
+    assert.equal(writes, 1)
+    session.refresh()
+    assert.equal(value.stale, true)
+    assert.equal(value.scope, undefined)
+    await drain()
+    assert.equal(writes, 1)
+    await session.command({ op: 'erase_history', body: { mac: '02:00:00:00:00:01' } })
+    assert.ok(cleared)
   } finally {
     session.pause()
   }

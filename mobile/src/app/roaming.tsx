@@ -5,7 +5,7 @@ import { Notice, Page, Refresh } from '@/ui/connection-state'
 import { Empty, Label, Line, s, usePalette } from '@/ui/core'
 
 export default function Roaming() {
-  const { snapshot: d } = useReading()
+  const { snapshot: d, preview } = useReading()
   const { source } = useLibrary()
   const p = usePalette()
   if (!d) return <Page />
@@ -34,9 +34,11 @@ export default function Roaming() {
       }
       ListEmptyComponent={
         <Empty>
-          {d.moves
-            ? 'The router has no saved details for today’s moves.'
-            : 'No devices have moved between access points today.'}
+          {preview
+            ? 'Move details will appear when the router reconnects.'
+            : d.moves
+              ? 'The router has no saved details for today’s moves.'
+              : 'No devices have moved between access points today.'}
         </Empty>
       }
       ItemSeparatorComponent={() => <Line inset={44} />}

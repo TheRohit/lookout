@@ -5,6 +5,8 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+- **Mobile reconnects** keep the last reading and chart visible across restarts. The app shows how old the reading is, offers **Retry** if the connection fails and uses placeholders on first load.
+
 - **Mobile reliability** keeps old reports and confirmations from carrying over after a reconnect. Channels follows a Wi-Fi change through a lost reply. The download page and phone check the same approved build for each platform.
 
 - **Mobile** keeps saved networks consistent after interrupted edits, recognizes pasted pairing keys as read-only and waits for current settings after switching connections. On tablets, device details stay below the navigation bar.

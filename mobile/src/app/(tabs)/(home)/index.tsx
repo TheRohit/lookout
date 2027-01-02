@@ -67,7 +67,7 @@ function NetworkSummary({ data: d }: { data: Snapshot }) {
 
 export default function Home() {
   const { current } = useLibrary()
-  const { snapshot: d, stale, error } = useReading()
+  const { snapshot: d, stale, error, refreshing, preview } = useReading()
   const p = usePalette()
   const top = d?.devices.slice(0, 3) ?? []
   return (
@@ -103,7 +103,11 @@ export default function Home() {
                       <Label style={{ flex: 1 }}>{a.text}</Label>
                     </Pressable>
                   ))}
-                <Overview data={d} stale={!!(stale || error)} />
+                <Overview
+                  data={d}
+                  stale={!!(stale || error)}
+                  failed={!!error && error.code !== 'confirm' && !refreshing}
+                />
               </View>
               <Section title="Top devices" action="See all" press={() => showAllDevices('home')}>
                 {top.map((device, i) => (
@@ -127,35 +131,37 @@ export default function Home() {
                   />
                 </Section>
               )}
-              <Section
-                title="Recent activity"
-                action={d.events.length > 4 ? 'All events' : undefined}
-                press={() => router.navigate('/activity')}
-              >
-                {d.events.slice(0, 4).map((e, i) => {
-                  const device =
-                    d.devices.find((n) => n.mac === e.who) ?? d.offline.find((n) => n.mac === e.who)
-                  return (
-                    <Fragment key={e.ts + '-' + i}>
-                      {!!i && <Line inset={60} />}
-                      <View style={{ paddingHorizontal: 16 }}>
-                        <FeedRow
-                          device={device}
-                          now={d.ts}
-                          item={{
-                            ts: e.ts,
-                            kind: e.kind,
-                            text: e.text,
-                            mac: device?.mac,
-                            source: device?.name ?? (e.who === 'router' ? d.router.name : e.who),
-                          }}
-                        />
-                      </View>
-                    </Fragment>
-                  )
-                })}
-                {!d.events.length && <Empty>No new network events.</Empty>}
-              </Section>
+              {!preview && (
+                <Section
+                  title="Recent activity"
+                  action={d.events.length > 4 ? 'All events' : undefined}
+                  press={() => router.navigate('/activity')}
+                >
+                  {d.events.slice(0, 4).map((e, i) => {
+                    const device =
+                      d.devices.find((n) => n.mac === e.who) ?? d.offline.find((n) => n.mac === e.who)
+                    return (
+                      <Fragment key={e.ts + '-' + i}>
+                        {!!i && <Line inset={60} />}
+                        <View style={{ paddingHorizontal: 16 }}>
+                          <FeedRow
+                            device={device}
+                            now={d.ts}
+                            item={{
+                              ts: e.ts,
+                              kind: e.kind,
+                              text: e.text,
+                              mac: device?.mac,
+                              source: device?.name ?? (e.who === 'router' ? d.router.name : e.who),
+                            }}
+                          />
+                        </View>
+                      </Fragment>
+                    )
+                  })}
+                  {!d.events.length && <Empty>No new network events.</Empty>}
+                </Section>
+              )}
             </>
           }
         />

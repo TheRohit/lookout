@@ -94,6 +94,7 @@ type Cache = {
   raw: Record<string, unknown>
   refreshAt: number
   ev?: string
+  warming: boolean
   changedAt: number
 }
 
@@ -226,10 +227,12 @@ export function createTransport(profile: Profile | LegacyProfile, options: Clien
           rev: h.get('etag')?.replace(/^W\//, '').replace(/^"|"$/g, ''),
           ev,
           refreshAt: incremental && previous ? previous.refreshAt : now + refreshAfter(raw),
+          // An unchanged response cannot promote a sleeping collector's old reading.
+          warming: h.get('x-lookout-stale') === '1' || !!(previous?.warming && previous.raw.ts === raw.ts),
           changedAt: previous && previous.raw.ts === raw.ts ? previous.changedAt : now,
         }
       }
-      const fastStale = h.get('x-lookout-stale') === '1'
+      const fastStale = cache?.warming === true || h.get('x-lookout-stale') === '1'
       const stale = fastStale || now - (cache?.changedAt ?? now) > 30000
       latency = previous ? latency * 0.7 + (now - start) * 0.3 : now - start
       const delayMs = fastStale ? 1200 : latency >= 450 ? 6000 : latency >= 150 ? 4000 : 2000

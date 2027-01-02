@@ -75,6 +75,7 @@ test('icons wait for local consent and a fresh reading, then clear on revocation
           states++
           if (states === 1) return Response.json(state, { headers: { 'X-Lookout-Stale': '1' } })
           if (states === 2) return Response.json(state)
+          if (states === 3) return Response.json({ ...state, ts: state.ts + 2 })
           return Response.json({ error: 'key' }, { status: 401 })
         }
         reads++
@@ -94,11 +95,14 @@ test('icons wait for local consent and a fresh reading, then clear on revocation
   assert.equal(reads, 0)
   t.mock.timers.tick(1200)
   await drain()
+  assert.equal(reads, 0, 'the same timestamp is still warming up')
+  t.mock.timers.tick(1200)
+  await drain()
   assert.equal(reads, 1)
   assert.equal(session.images!.get(mac), uri)
   t.mock.timers.tick(2000)
   await drain()
-  assert.equal(states, 3)
+  assert.equal(states, 4)
   assert.equal(session.images!.get(mac), undefined)
 })
 

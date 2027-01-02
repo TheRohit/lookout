@@ -20,6 +20,12 @@ Lookout keeps recently reported device names, models, manufacturers and services
 - **Local device recognition**: To keep icons stable when devices go offline, the dashboard tab remembers up to 256 MAC addresses with their automatically identified types and timestamps. The tab uses a remembered type only when an offline device has no other type clues. It stops using entries after 24 hours and clears the cache on sign-out. Devices in privacy mode are not cached. Manual choices stay on the router until you select **Automatic**.
 - **Optional update checks**: Every 6 hours, Lookout fetches the latest version number from `lookout.rohitm.dev` as a plain GET request with no router ID, current version, or network data. Turn this off in **Settings → System → Updates**. Updates are never installed automatically.
 
+## Saved mobile readings
+
+Lookout keeps one encrypted summary per saved network in the phone’s app cache. It can include device names and addresses, traffic charts, app totals and Wi-Fi details. Connection logs, individual DNS lookups, domain lists and access keys stay out of this summary. The encryption key stays in protected storage on the phone.
+
+Lookout can display the summary for up to 24 hours after saving it, even while offline. The phone can discard it sooner. The app removes it when you edit or remove that network, erase history in the app or the router rejects your sign-in. An offline phone learns about revoked access when it reconnects. A saved reading can’t authorize router changes.
+
 ## Mobile updates
 
 Release builds contact `lookout.rohitm.dev` to check for updates. The service receives the phone’s public IP address, platform, compatible app version and update identifiers. The request excludes router addresses, access keys and network readings. The app verifies the signature on the update manifest and checks each downloaded file against its expected hash.

@@ -3485,6 +3485,17 @@ after a restart without restoring a removed connection. Loading a legacy
 profile converts its credentials to either a dashboard key or read-only
 tokens keyed by origin. Synthetic responses live in test fixtures.
 
+While the first poll runs, the session can restore a read-only preview from
+`connection/reading-cache.ts`. One encrypted file per immutable profile reference
+lives in the OS cache. AES-GCM binds the format and reference to the ciphertext.
+The encryption key lives in device-only secure storage. The preview omits detailed
+activity, expires on read after 24 hours and is capped at 512 KiB. Write at most
+once a minute during polling, flush changes on pause and invalidate on privacy
+changes, erase, credential errors or retirement of the profile. A revision check
+prevents late file writes after invalidation. Never pass a restored reading to
+the transport as a revision or use it to authorize a request. A fast response
+marked stale stays stale across unchanged polls until the collector advances.
+
 The session assigns a scope to each uninterrupted series of fresh readings.
 A pause, reset, erase, stale snapshot or route change ends that scope. Returning
 to the same address starts another scope. Reports discard replies from the old

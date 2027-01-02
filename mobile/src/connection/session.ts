@@ -16,6 +16,7 @@ import {
 let nextScope = 0
 
 export type Reading = {
+  preview?: boolean
   scope?: number
   activity?: readonly LogEvent[]
   snapshot?: Snapshot
@@ -26,7 +27,20 @@ export type Reading = {
 }
 
 function fresh(reading: Reading) {
-  return reading.snapshot && reading.via && !reading.error && !reading.stale && !reading.refreshing
+  return (
+    !reading.preview &&
+    reading.snapshot &&
+    reading.via &&
+    !reading.error &&
+    !reading.stale &&
+    !reading.refreshing
+  )
+}
+
+export type ReadingCache = {
+  load(): Promise<Snapshot | undefined>
+  save(snapshot: Snapshot): Promise<void>
+  clear(): void
 }
 
 type Client = ReturnType<typeof createTransport>
@@ -46,12 +60,56 @@ export class Session {
   private connected = true
   private reading: Reading = {}
 
+  private cache?: ReadingCache
+  private restoration?: symbol
+  private lastSave = -Infinity
+  private savedTs?: number
+  private savingPrivacy = 0
   private client: Client
   private publish: (value: Reading) => void
-  constructor(client: Client, publish: (value: Reading) => void) {
+  constructor(client: Client, publish: (value: Reading) => void, cache?: ReadingCache) {
+    this.cache = cache
     this.client = client
     this.publish = publish
     if (!client.paired) this.images = deviceImages(client.query)
+  }
+
+  private restore() {
+    if (this.restoration || !this.cache) return
+    const token = (this.restoration = Symbol())
+    void this.cache.load().then((snapshot) => {
+      if (!snapshot || this.reading.snapshot || token !== this.restoration) return
+      this.update({ snapshot, preview: true, stale: true })
+    })
+  }
+
+  private remember(snapshot: Snapshot, leaving = false) {
+    if (!this.cache || this.erasing || this.savingPrivacy) return
+    const previous = this.reading.snapshot
+    if (
+      previous &&
+      previous !== snapshot &&
+      (snapshot.devices.some((d) => d.private) || snapshot.offline.some((d) => d.private))
+    ) {
+      const hidden = new Set(
+        [...previous.devices, ...previous.offline].filter((d) => d.private).map((d) => d.mac),
+      )
+      if ([...snapshot.devices, ...snapshot.offline].some((d) => d.private && !hidden.has(d.mac)))
+        this.forget()
+    }
+    if (this.savedTs === snapshot.ts) return
+    if (!leaving && Date.now() - this.lastSave < 60000) return
+    this.lastSave = Date.now()
+    this.savedTs = snapshot.ts
+    void this.cache.save(snapshot)
+  }
+
+  private forget() {
+    this.lastSave = -Infinity
+    this.savedTs = undefined
+    this.cache?.clear()
+    // Invalidate any outstanding restore, including a delayed native file read.
+    this.restoration = Symbol()
   }
 
   private invalidate() {
@@ -76,6 +134,7 @@ export class Session {
   }
 
   pause() {
+    if (this.reading.scope && this.reading.snapshot) this.remember(this.reading.snapshot, true)
     this.active = false
     this.http = false
     this.cancel()
@@ -112,6 +171,7 @@ export class Session {
       // Drain a read already in progress, since aborting it invalidates
       // the authenticated route. Never follow a route change to erase.
       const erase = (this.erasing = Symbol())
+      this.forget()
       this.invalidate()
       clearTimeout(this.timer)
       try {
@@ -130,10 +190,20 @@ export class Session {
     if ('via' in action && action.via !== via)
       throw new Error('The connection changed. Check the server again.')
     const scope = this.reading.scope
-    const result = await this.client.command(via, action).catch((error) => {
-      if (effect !== 'none' && isUnconfirmed(error) && this.reading.scope === scope) this.refresh()
-      throw error
-    })
+    const hiding = action.op === 'device_privacy' && action.body.enabled
+    if (hiding) {
+      this.savingPrivacy++
+      this.forget()
+    }
+    const result = await this.client
+      .command(via, action)
+      .finally(() => {
+        if (hiding) this.savingPrivacy--
+      })
+      .catch((error) => {
+        if (effect !== 'none' && isUnconfirmed(error) && this.reading.scope === scope) this.refresh()
+        throw error
+      })
     // A consent challenge has not committed the command yet.
     if (
       effect !== 'none' &&
@@ -153,6 +223,8 @@ export class Session {
     this.wifi = wifi
     this.connected = connected
     this.active = true
+    this.restore()
+    if (this.reading.snapshot) this.update({ stale: true, error: undefined, refreshing: false })
     this.startPoll()
   }
 
@@ -161,7 +233,7 @@ export class Session {
     if (confirm && this.wifi) this.http = true
     this.cancel()
     this.client.reset()
-    this.update({ refreshing: true })
+    this.update({ refreshing: true, stale: !!this.reading.snapshot })
     this.startPoll(true)
   }
 
@@ -191,9 +263,10 @@ export class Session {
       if (result.via !== 'local') this.http = false
       const snapshot = result.raw
         ? withUploads(parseState(result.raw), this.reading.snapshot)
-        : this.reading.snapshot
+        : this.reading.via && this.reading.snapshot
       if (!snapshot) throw new TransportError('invalid')
       this.failures = 0
+      if (!result.stale) this.remember(snapshot)
       this.images?.connect(result.stale ? undefined : result.via)
       if (
         !this.reading.scope ||
@@ -218,6 +291,7 @@ export class Session {
         }
         this.update({
           activity,
+          preview: false,
           snapshot,
           via: result.via,
           stale: result.stale,
@@ -233,9 +307,13 @@ export class Session {
       this.images?.connect(undefined)
       this.client.reset()
       // Never keep displaying a snapshot after a revocation or an expired login.
-      if (!['timeout', 'offline', 'invalid'].includes(error.code)) this.reading = {}
+      const retryable = ['timeout', 'offline', 'invalid'].includes(error.code)
+      if (!retryable && error.code !== 'confirm') {
+        this.forget()
+        this.reading = {}
+      }
       this.update({ error, refreshing: false })
-      if (!this.connected || !['timeout', 'offline', 'invalid'].includes(error.code)) return
+      if (!this.connected || !retryable) return
       delay = retryDelay(++this.failures)
     }
     if (!signal.aborted && !this.erasing) this.timer = setTimeout(() => this.startPoll(), delay)

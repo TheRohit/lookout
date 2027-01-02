@@ -10,6 +10,7 @@ import { uploadTrace } from './plot'
 import { Rates, TrafficChart } from './traffic'
 import { VolumeChart } from './volume-chart'
 import { weakClients } from '@/network/signal'
+import { ReadingAction, ReadingAge } from './reading-status'
 import RangeMenu from './chart-range'
 
 export function Volume({ down, up }: { down: number | null; up: number | null }) {
@@ -53,7 +54,7 @@ export function dailyBlocks(d: Snapshot) {
   return d.blocked === 0 && !d.admin.protection?.on ? null : d.blocked
 }
 
-export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean }) {
+export function Overview({ data: d, stale, failed }: { data: Snapshot; stale: boolean; failed: boolean }) {
   const [range, choose] = useState<Range | 'now'>('now')
   const split = useSplit()
   const blocked = dailyBlocks(d)
@@ -63,7 +64,9 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
   const p = usePalette()
   const total = d.todayDownBytes != null && d.todayUpBytes != null ? d.todayDownBytes + d.todayUpBytes : null
   const status = stale
-    ? 'Last reading'
+    ? failed
+      ? 'Can’t refresh'
+      : 'Last reading'
     : d.router.bridge
       ? 'Bridge mode'
       : d.online === false
@@ -77,7 +80,7 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
   const isp = d.online && !d.router.bridge && d.isp
   const details = [
     isp,
-    d.latencyMs != null && d.online !== false ? number(d.latencyMs) + ' ms' : null,
+    !stale && d.latencyMs != null && d.online !== false ? number(d.latencyMs) + ' ms' : null,
     d.devices.length + (d.devices.length === 1 ? ' device' : ' devices'),
   ]
     .filter(Boolean)
@@ -130,11 +133,17 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
             </Label>
             <AppIcon name={{ ios: 'chevron.right', android: 'chevron_right' }} color={p.tertiary} size={12} />
           </Pressable>
-          <RangeMenu value={range} choose={choose} />
+          {stale && <ReadingAction />}
+          {(!stale || range !== 'now') && <RangeMenu value={range} choose={choose} />}
         </View>
         <View style={[s.row, { gap: 6, paddingLeft: indicator ? 28 : 0 }]}>
           {!!isp && <ProviderMark name={isp} size={17} />}
           <Label muted style={{ flexShrink: 1 }}>
+            {stale && (
+              <>
+                <ReadingAge ts={d.ts} /> ·{' '}
+              </>
+            )}
             {details}
           </Label>
         </View>

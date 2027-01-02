@@ -1,3 +1,4 @@
+import { ReadingPlaceholder } from '@/ui/reading-placeholder'
 import { isReadOnly } from '@/transport'
 import { Fragment, useState } from 'react'
 import { View } from 'react-native'
@@ -196,8 +197,7 @@ function Rows({ entries, data }: { entries: Entry[]; data?: Snapshot }) {
 export default function More() {
   const p = usePalette()
   const { current } = useLibrary()
-  const { snapshot, error, stale, via } = useReading()
-  const data = error || stale ? undefined : snapshot
+  const { snapshot, error, via } = useReading()
   const [input, setInput] = useState('')
   const query = snapshot ? normalize(input) : ''
   const terms = query.split(/\s+/)
@@ -215,7 +215,13 @@ export default function More() {
     </Section>
   )
   // Phone preferences stay available while connecting or recovering a network.
-  if (!snapshot) return <Page title="More">{app}</Page>
+  if (!snapshot)
+    return (
+      <Page title="More">
+        {app}
+        {!error && <ReadingPlaceholder page="More" />}
+      </Page>
+    )
   const available = ({ href }: Entry) =>
     (href !== '/update' || !isReadOnly(current)) && (href !== '/roaming' || snapshot.moves != null)
   const results = query
@@ -229,7 +235,7 @@ export default function More() {
     .filter((group) => !group.searchOnly)
     .map(({ title, entries }) => (
       <Section key={title} title={title}>
-        <Rows entries={entries.filter(available)} data={data} />
+        <Rows entries={entries.filter(available)} data={snapshot} />
       </Section>
     ))
   const dashboard = current && via && current[via] && matches('Open web dashboard browser') && (
@@ -274,7 +280,7 @@ export default function More() {
             {app}
             {!!results.length && (
               <Surface>
-                <Rows entries={results} data={data} />
+                <Rows entries={results} data={snapshot} />
               </Surface>
             )}
             {dashboard}

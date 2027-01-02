@@ -2,35 +2,32 @@ import { connectionFormWidth } from '@/ui/adaptive'
 import { isReadOnly } from '@/transport'
 import { useSplit } from './panes'
 import { maxPageWidth, pageInset, showRail } from './adaptive'
-import {
-  ActivityIndicator,
-  Platform,
-  RefreshControl,
-  ScrollView,
-  View,
-  useWindowDimensions,
-} from 'react-native'
+import { Platform, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { useLibrary, useReading } from '@/connection/provider'
 import { BrowserSignIn, OpenDashboard } from './access-button'
 import { Label, s, Surface, Toolbar, usePalette } from './core'
+import { LastReading } from './reading-status'
+import { ReadingPlaceholder } from './reading-placeholder'
 import Action from './action'
 import Primary from './primary'
 
-export function Notice() {
+export function Notice({ home, title }: { home?: boolean; title?: string } = {}) {
   const p = usePalette()
   const { current, source } = useLibrary()
   const { error, stale, snapshot, refreshing } = useReading()
   if (!current) return null
-  if (!snapshot && !error) return <ActivityIndicator style={{ marginTop: 60 }} />
+  if (!snapshot && !error)
+    return title === 'More' ? null : <ReadingPlaceholder page={home ? 'Home' : title} />
   if (!error && !stale) return null
   const local = current.local?.startsWith('http://')
   if (source.session && local && error?.code === 'confirm') {
     return (
       <View style={{ gap: 16, width: '100%', maxWidth: connectionFormWidth, alignSelf: 'center' }}>
         <View style={{ gap: 6 }} accessibilityLiveRegion="polite">
+          {snapshot && !home && <LastReading ts={snapshot.ts} />}
           <Label accessibilityRole="header" style={{ fontWeight: '600', fontSize: 21, lineHeight: 28 }}>
             Trust this Wi-Fi?
           </Label>
@@ -47,15 +44,15 @@ export function Notice() {
       </View>
     )
   }
+  if (snapshot) return home ? null : <LastReading ts={snapshot.ts} />
   return (
     <Surface>
       <View style={[s.inset, { gap: 6 }]} accessibilityLiveRegion="polite">
         <Label style={{ fontWeight: '600', color: p.ink }}>
           {error?.code === 'key' && isReadOnly(current)
             ? 'This device no longer has access.'
-            : (error?.message ?? 'Waiting for a fresh reading')}
+            : error?.message}
         </Label>
-        {snapshot && <Label muted>Last reading · {new Date(snapshot.ts * 1000).toLocaleString()}</Label>}
       </View>
       {error?.code === 'access' && current.cloudflare && (
         <>
@@ -131,7 +128,7 @@ export function Page({
       refreshControl={tabActive !== false && !sheet && !embedded && source.session ? <Refresh /> : undefined}
     >
       {title && <Toolbar title={title} home={home} />}
-      {!embedded && <Notice />}
+      {!embedded && <Notice home={home} title={title} />}
       {children}
     </ScrollView>
   )

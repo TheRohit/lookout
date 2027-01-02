@@ -145,10 +145,64 @@ test('release tabs and feeds render before and after the first router snapshot',
     new Function('require', 'exports', code)((name) => overrides[name] ?? load(name), exports)
     return exports
   }
+  const children = ({ children }) => children
   for (platform of ['ios', 'android']) {
+    await t.test(
+      platform + ' keeps a stale Home chart in place with a compact status and no live picker',
+      () => {
+        let reading = {}
+        const provider = { useLibrary: () => library, useReading: () => reading }
+        const core = { ...views, Label: children, AppIcon: Empty, Line: Empty, number: String, bytes: String }
+        const native = {
+          ...views,
+          Pressable: children,
+          ActivityIndicator: ({ accessibilityLabel }) => accessibilityLabel,
+        }
+        const common = { '@/connection/provider': provider, './core': core, 'react-native': native }
+        const status = compile('ui/reading-status.tsx', common)
+        const { Notice } = compile('ui/connection-state.tsx', {
+          ...common,
+          './panes': views,
+          './adaptive': views,
+          './access-button': views,
+          './action': Empty,
+          './reading-status': status,
+          './reading-placeholder': { ReadingPlaceholder: ({ page }) => 'Loading ' + page },
+        })
+        const { Overview } = compile('ui/summary.tsx', {
+          ...common,
+          './panes': views,
+          './reading-status': status,
+          './chart-range': () => 'Live picker',
+          './plot': views,
+          './volume-chart': views,
+          './traffic': { Rates: Empty, TrafficChart: ({ live }) => (live ? 'live plot' : 'saved plot') },
+        })
+        const notice = (home) => renderToStaticMarkup(createElement(Notice, { home }))
+        const overview = () =>
+          renderToStaticMarkup(
+            createElement(Overview, {
+              data: sample,
+              stale: reading.stale,
+              failed: !!reading.error,
+            }),
+          )
+        assert.equal(notice(true), 'Loading Home')
+        reading = { snapshot: sample, stale: true }
+        assert.equal(notice(true), '')
+        assert.match(notice(false), /Last reading/)
+        assert.match(overview(), /Last reading.*Updating reading.*saved plot/)
+        assert.doesNotMatch(overview(), /Live picker/)
+        reading.error = { code: 'offline', message: 'offline' }
+        assert.equal(notice(true), '')
+        assert.match(overview(), /Can’t refresh.*Retry.*saved plot/)
+        reading = { snapshot: sample, stale: false }
+        assert.equal(notice(false), '')
+        assert.match(overview(), /Live picker.*live plot/)
+      },
+    )
     // Exercise the real editor hook before a snapshot exists and the
     // embedded detail view when a tablet has a selected device.
-    const children = ({ children }) => children
     let topInset
     const tabbed = compile('ui/tabbed-page.tsx', {
       'react-native-screens/experimental': {
@@ -310,7 +364,12 @@ test('release tabs and feeds render before and after the first router snapshot',
         const { AppUpdates } = compile('ui/app-updates.tsx', {
           'react-native': {
             Platform: { OS: platform },
-            Alert: { alert: (message, _, actions) => { alerts.push(message); buttons = actions } },
+            Alert: {
+              alert: (message, _, actions) => {
+                alerts.push(message)
+                buttons = actions
+              },
+            },
             Linking: { openURL: async (url) => opened.push(url) },
           },
           'expo/fetch': {
@@ -365,7 +424,9 @@ test('release tabs and feeds render before and after the first router snapshot',
         assert.deepEqual(opened, [])
         buttons[1].onPress()
         const file = platform === 'android' ? 'Lookout.apk' : 'Lookout.ipa'
-        assert.deepEqual(opened, ['https://github.com/TheRohit/lookout/releases/download/mobile-v999.0.0/' + file])
+        assert.deepEqual(opened, [
+          'https://github.com/TheRohit/lookout/releases/download/mobile-v999.0.0/' + file,
+        ])
         updates = { isDownloading: true }
         renderToStaticMarkup(createElement(AppUpdates))
         assert.ok(row.disabled)

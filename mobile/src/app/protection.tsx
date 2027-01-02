@@ -11,7 +11,7 @@ import Setting from '@/admin/switch'
 import { Editor } from '@/admin/editor'
 
 export default function Protection() {
-  const { snapshot: d, via } = useReading()
+  const { snapshot: d, via, preview } = useReading()
   const { current } = useLibrary()
   const p = usePalette(),
     stacked = useStacked()
@@ -177,7 +177,8 @@ export default function Protection() {
               ))}
             </Section>
           )}
-          {ad.managed &&
+          {!preview &&
+            ad.managed &&
             (['deny', 'allow'] as const).map((list) => (
               <Section
                 key={list}

@@ -1,12 +1,4 @@
-import {
-  createContext,
-  use,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react'
+import { createContext, use, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, AppState, Button, Text, View } from 'react-native'
 import { useIsFocused, useTheme } from 'expo-router'
 import { fetch } from 'expo/fetch'
@@ -14,7 +6,7 @@ import * as Net from 'expo-network'
 import * as SplashScreen from 'expo-splash-screen'
 import { accessToken } from '@/access'
 import { createTransport, TransportError } from '@/transport'
-import { load, save, type Change, type Library, type Network } from './profiles'
+import { cacheFor, load, save, type Change, type Library, type Network } from './profiles'
 import { Session, type Reading } from './session'
 
 function reader(network?: Network) {
@@ -25,10 +17,14 @@ function reader(network?: Network) {
   if (network) {
     try {
       const client = createTransport(network, { fetch, getAccessToken: accessToken })
-      session = new Session(client, (next) => {
-        value = next
-        listeners.forEach((listener) => listener())
-      })
+      session = new Session(
+        client,
+        (next) => {
+          value = next
+          listeners.forEach((listener) => listener())
+        },
+        cacheFor(network),
+      )
     } catch (error) {
       // A previously accepted address may no longer pass validation after an update.
       value = { error: error instanceof TransportError ? error : new TransportError('address') }

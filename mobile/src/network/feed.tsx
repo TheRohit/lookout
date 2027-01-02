@@ -30,7 +30,13 @@ const eventTime = (ts: number, now: number) =>
       })
 
 export default function Feed({ live }: { live: boolean }) {
-  const { snapshot } = useReading()
+  const { snapshot, preview } = useReading()
+  if (preview)
+    return (
+      <Page>
+        <Empty>Activity will appear when the router reconnects.</Empty>
+      </Page>
+    )
   return snapshot ? <FeedList live={live} d={snapshot} /> : <Page />
 }
 

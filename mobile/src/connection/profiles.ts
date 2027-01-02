@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store'
 import { randomUUID } from 'expo-crypto'
 import { normalizeOrigin, type Profile } from '@/transport'
 import { credentialOf, priority, type LegacyProfile, type Addresses } from '../transport/profile.ts'
+import { readingCache, removeReading } from './reading-cache'
 import { signOut } from '@/access'
 
 export type Network = Profile & { id: string; name: string }
@@ -12,7 +13,10 @@ const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY
 // ids are storage references, in library order. Legacy references were profile IDs.
 // A changed profile gets a fresh reference, so readers see one complete generation.
 type Index = { revision?: string; ids: string[]; selected?: string; garbage?: string[]; signOut?: string[] }
-const record = (ref: string) => 'lookout.network.' + ref
+const prefix = 'lookout.network.'
+const record = (ref: string) => prefix + ref
+const caches = new WeakMap<Network, ReturnType<typeof readingCache>>()
+export const cacheFor = (network: Network) => caches.get(network)
 async function readIndex(): Promise<Index> {
   const raw = await SecureStore.getItemAsync(index)
   return raw ? JSON.parse(raw) : { ids: [] }
@@ -25,7 +29,10 @@ function writeIndex(value: Index) {
 async function cleanup(saved: Index, clearJournal: boolean) {
   if (!saved.garbage?.length && !saved.signOut?.length) return
   const results = await Promise.allSettled([
-    ...(saved.garbage ?? []).map((key) => SecureStore.deleteItemAsync(key)),
+    ...(saved.garbage ?? []).map(async (key) => {
+      await SecureStore.deleteItemAsync(key)
+      if (key.startsWith(prefix)) removeReading(key.slice(prefix.length))
+    }),
     ...(saved.signOut ?? []).map((origin) => signOut(origin)),
   ])
   if (clearJournal && results.every((r) => r.status === 'fulfilled'))
@@ -35,6 +42,9 @@ async function cleanup(saved: Index, clearJournal: boolean) {
 // A rendered list is a snapshot, never permission to replace the current list.
 const versions = new WeakMap<Library, string | undefined>()
 function published(library: Library, saved: Index) {
+  library.items.forEach((item, i) => {
+    if (!caches.has(item)) caches.set(item, readingCache(saved.ids[i]))
+  })
   versions.set(library, saved.revision)
   return library
 }
@@ -166,6 +176,12 @@ async function persist(saved: Index, previous: Library, next: Library, change: C
     signOut: [...origins],
   }
   await writeIndex(committed)
+  previous.items.forEach((item, i) => {
+    if (!live.has(saved.ids[i])) {
+      caches.get(item)?.retire()
+      caches.delete(item)
+    }
+  })
   // The index swap committed the change. Cleanup cannot roll it back.
   await cleanup(committed, true).catch(() => {
     // The committed index already contains everything needed to retry.

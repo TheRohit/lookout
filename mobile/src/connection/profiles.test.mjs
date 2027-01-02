@@ -31,6 +31,16 @@ function fixture() {
   }
   const profiles = {}
   new Function('require', 'exports', code)((name) => {
+    if (name === './reading-cache')
+      return {
+        readingCache: (ref) => ({
+          ref,
+          retire() {
+            this.retired = true
+          },
+        }),
+        removeReading() {},
+      }
     if (name === 'expo-secure-store') return storage
     if (name === 'expo-crypto') return require('node:crypto')
     if (name === '@/transport') return require('../transport/index.ts')
@@ -152,4 +162,24 @@ test('a superseded read cannot delete a staged record after the new index commit
   await late
   assert.equal(f.data.has(key), true)
   assert.deepEqual(await f.load(), next)
+})
+
+test('a selection preserves its cache but editing or removing the profile retires that generation', async () => {
+  const f = fixture()
+  const a = f.prepare(home)
+  const b = f.prepare({ ...home, name: 'Other' })
+  const first = await f.save(await f.load(), { put: a })
+  const original = f.cacheFor(a)
+  const both = await f.save(first, { put: b })
+  assert.notEqual(f.cacheFor(b).ref, original.ref)
+  const back = await f.save(both, { select: a.id })
+  assert.equal(f.cacheFor(a), original)
+  const replacement = f.prepare({ ...home, key: 'new' }, a)
+  const edited = await f.save(back, { put: replacement })
+  assert.equal(original.retired, true)
+  const current = f.cacheFor(replacement)
+  assert.notEqual(current.ref, original.ref)
+  assert.equal(f.cacheFor((await f.load()).items[0]).ref, current.ref)
+  await f.save(edited, { remove: a.id })
+  assert.equal(current.retired, true)
 })
